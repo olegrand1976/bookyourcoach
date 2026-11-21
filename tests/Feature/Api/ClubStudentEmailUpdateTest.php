@@ -898,4 +898,153 @@ class ClubStudentEmailUpdateTest extends TestCase
 
         $this->assertSame(0, User::where('email', 'coach@example.com')->where('role', 'student')->count());
     }
+
+
+    /** Deux élèves sur un même compte (foyer) : le compte porte le nom du titulaire. */
+    private function sharedAccountSiblings(): array
+    {
+        $holder = $this->studentWithAccount('famille-noms@example.com', ['name' => 'Paul Martin', 'first_name' => 'Paul', 'last_name' => 'Martin']);
+        $holder->update(['first_name' => 'Paul', 'last_name' => 'Martin']);
+        $sibling = $this->enroll(Student::factory()->create([
+            'club_id' => $this->club->id, 'user_id' => $holder->user_id, 'first_name' => 'Léa', 'last_name' => 'Martin',
+        ]));
+
+        return [$holder, $sibling];
+    }
+
+    #[Test]
+    public function la_liste_du_club_donne_le_nom_de_chaque_eleve_d_un_compte_partage()
+    {
+        [$holder, $sibling] = $this->sharedAccountSiblings();
+
+        $rows = collect($this->getJson('/api/club/students?status=all&per_page=100')->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertSame('Léa', $rows[$sibling->id]['first_name']);
+        $this->assertSame('Léa Martin', $rows[$sibling->id]['name']);
+        $this->assertSame('Paul Martin', $rows[$holder->id]['name']);
+    }
+
+    #[Test]
+    public function modifier_l_eleve_rattache_ne_lui_donne_pas_le_nom_du_titulaire()
+    {
+        [$holder, $sibling] = $this->sharedAccountSiblings();
+
+        // Prénom et nom de la liste du club, tels que repris par le formulaire de modification.
+        $row = collect($this->getJson('/api/club/students?status=all&per_page=100')->json('data'))->firstWhere('id', $sibling->id);
+        $this->putJson("/api/club/students/{$sibling->id}", $this->payload($sibling, 'famille-noms@example.com', [
+            'first_name' => $row['first_name'],
+            'last_name' => $row['last_name'],
+        ]))->assertOk();
+
+        $this->assertSame('Léa', $sibling->fresh()->first_name);
+        $this->assertSame('Paul', $holder->fresh()->first_name);
+    }
+
+    #[Test]
+    public function l_espace_eleve_d_un_compte_partage_affiche_le_nom_de_chaque_eleve()
+    {
+        [$holder, $sibling] = $this->sharedAccountSiblings();
+
+        \Laravel\Sanctum\Sanctum::actingAs(User::find($holder->user_id));
+        $names = collect($this->getJson('/api/student/linked-accounts')->assertOk()->json('data'))->pluck('name', 'id');
+
+        $this->assertSame('Paul Martin', $names[$holder->id]);
+        $this->assertSame('Léa Martin', $names[$sibling->id]);
+    }
+
+
+    private function assertLinkMailSent(Student $recipientStudent, string $linkedName): void
+    {
+        Notification::assertSentTo(User::find($recipientStudent->user_id), \App\Notifications\StudentHouseholdLinkedNotification::class,
+            fn ($n) => $n->linkedStudentName === $linkedName && $n->clubName === $this->club->name);
+    }
+
+    #[Test]
+    public function rattacher_un_eleve_a_un_compte_previent_ce_compte()
+    {
+        $holder = $this->studentWithAccount('parent-mail@example.com');
+        $holder->update(['notifications_enabled' => true]);
+        $child = $this->studentWithoutAccount();
+        $child->update(['first_name' => 'Zoé', 'last_name' => 'Durand']);
+
+        $this->putJson("/api/club/students/{$child->id}", $this->payload($child->fresh(), 'parent-mail@example.com'))
+            ->assertOk()->assertJson(['attached_to_account' => true]);
+
+        $this->assertLinkMailSent($holder, 'Zoé Durand');
+        $this->assertSame(1, Notification::sent(User::find($holder->user_id), \App\Notifications\StudentHouseholdLinkedNotification::class)->count());
+    }
+
+    #[Test]
+    public function creer_un_eleve_avec_l_email_d_un_compte_existant_previent_ce_compte()
+    {
+        $holder = $this->studentWithAccount('parent-creation@example.com');
+        $holder->update(['notifications_enabled' => true]);
+
+        $this->postJson('/api/club/students', ['first_name' => 'Hugo', 'last_name' => 'Bernard', 'email' => 'parent-creation@example.com'])
+            ->assertSuccessful();
+
+        $this->assertLinkMailSent($holder, 'Hugo Bernard');
+    }
+
+    #[Test]
+    public function fusionner_deux_comptes_previent_les_deux_comptes()
+    {
+        $holder = $this->studentWithAccount('parent-fusion@example.com');
+        $holder->update(['first_name' => 'Anna', 'last_name' => 'Leroy', 'notifications_enabled' => true]);
+        $student = $this->studentWithAccount('eleve-fusion@example.com');
+        $student->update(['first_name' => 'Tom', 'last_name' => 'Leroy', 'notifications_enabled' => true]);
+
+        $this->putJson("/api/club/students/{$student->id}", $this->payload($student->fresh(), 'parent-fusion@example.com'))
+            ->assertOk()->assertJson(['merged_accounts' => true]);
+
+        $this->assertLinkMailSent($holder, 'Tom Leroy');
+        $this->assertLinkMailSent($student, 'Anna Leroy');
+    }
+
+    #[Test]
+    public function lier_deux_eleves_depuis_la_fiche_previent_les_deux_comptes()
+    {
+        $a = $this->studentWithAccount('a-lien@example.com');
+        $a->update(['first_name' => 'Inès', 'last_name' => 'Petit', 'notifications_enabled' => true]);
+        $b = $this->studentWithAccount('b-lien@example.com');
+        $b->update(['first_name' => 'Noé', 'last_name' => 'Petit', 'notifications_enabled' => true]);
+
+        $this->postJson("/api/club/students/{$a->id}/link", ['linked_student_id' => $b->id])->assertOk();
+
+        $this->assertLinkMailSent($a, 'Noé Petit');
+        $this->assertLinkMailSent($b, 'Inès Petit');
+    }
+
+    #[Test]
+    public function pas_d_email_d_association_si_le_compte_a_coupe_les_notifications()
+    {
+        $holder = $this->studentWithAccount('parent-silence@example.com');
+        $holder->update(['notifications_enabled' => false]);
+        $child = $this->studentWithoutAccount();
+
+        $this->putJson("/api/club/students/{$child->id}", $this->payload($child, 'parent-silence@example.com'))->assertOk();
+
+        Notification::assertNotSentTo(User::find($holder->user_id), \App\Notifications\StudentHouseholdLinkedNotification::class);
+    }
+
+    #[Test]
+    public function modifier_un_eleve_sans_association_n_envoie_pas_d_email_d_association()
+    {
+        $student = $this->studentWithAccount('seul@example.com');
+
+        $this->putJson("/api/club/students/{$student->id}", $this->payload($student, 'seul-nouveau@example.com'))->assertOk();
+
+        Notification::assertNothingSentTo(User::find($student->user_id));
+    }
+
+    #[Test]
+    public function le_mail_d_association_nomme_l_eleve_et_le_club()
+    {
+        $account = User::factory()->create(['role' => 'student', 'first_name' => 'Paul']);
+        $mail = (new \App\Notifications\StudentHouseholdLinkedNotification('Club Soleil', 'Léa Martin'))->toMail($account);
+
+        $this->assertStringContainsString('Club Soleil', $mail->subject);
+        $this->assertSame('Bonjour Paul,', $mail->greeting);
+        $this->assertStringContainsString('**Léa Martin**', implode(' ', $mail->introLines));
+    }
 }

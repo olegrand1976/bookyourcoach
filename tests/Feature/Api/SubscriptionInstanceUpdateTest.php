@@ -1117,4 +1117,111 @@ class SubscriptionInstanceUpdateTest extends TestCase
         $this->assertSame($startedAt, $instance->started_at->format('Y-m-d'));
         $this->assertSame($expiresAt, $instance->expires_at->format('Y-m-d'));
     }
+
+
+    private function createNextInstance(): SubscriptionInstance
+    {
+        $next = SubscriptionInstance::create([
+            'subscription_id' => $this->subscription->id,
+            'lessons_used' => 0,
+            'started_at' => Carbon::now()->subDays(20),
+            'expires_at' => Carbon::now()->addMonths(4),
+            'status' => 'active',
+        ]);
+        $next->students()->attach($this->student->id);
+
+        return $next;
+    }
+
+    /**
+     * Test : Compteur corrigé au plein alors qu'un cours à venir est rattaché : il passe sur l'abonnement
+     * suivant (sinon le carnet dépasserait sa capacité une fois le cours passé).
+     */
+    public function test_correcting_counter_to_full_moves_future_lessons_to_next_subscription(): void
+    {
+        $this->template->courseTypes()->attach($this->courseType->id);
+        $this->instance->update(['manual_lessons_used' => 0]);
+        $past = $this->createAttachedLesson(Carbon::now()->subDays(3)->setTime(10, 0), 'confirmed');
+        $future = $this->createAttachedLesson(Carbon::now()->addDays(7)->setTime(10, 0), 'confirmed');
+        $next = $this->createNextInstance();
+
+        $response = $this->putLessonsUsed(10)->assertStatus(200)->assertJson(['success' => true]);
+
+        $this->assertSame([['lesson_id' => $future->id, 'from' => $this->instance->id, 'to' => $next->id]],
+            array_map(fn ($m) => ['lesson_id' => $m['lesson_id'], 'from' => $m['from'], 'to' => $m['to']],
+                $response->json('relinked_lessons')));
+        $this->assertSame([$past->id], $this->instance->lessons()->pluck('lessons.id')->all());
+        $this->assertSame([$future->id], $next->lessons()->pluck('lessons.id')->all());
+        $this->assertSame(10, $this->instance->fresh()->lessons_used);
+        $this->assertSame('completed', $this->instance->fresh()->status);
+        $this->assertDatabaseHas('lesson_action_logs', [
+            'lesson_id' => $future->id,
+            'action' => \App\Models\LessonActionLog::ACTION_SUBSCRIPTION_LINKED,
+            'subscription_instance_id' => $next->id,
+        ]);
+    }
+
+    /**
+     * Test : Sans abonnement suivant, le cours en excédent est détaché (sans abonnement) plutôt que de faire
+     * dépasser le carnet ; un cours qui tient encore dans le carnet ne bouge pas.
+     */
+    public function test_correcting_counter_detaches_excess_future_lessons_without_next_subscription(): void
+    {
+        $this->template->courseTypes()->attach($this->courseType->id);
+        $this->instance->update(['manual_lessons_used' => 0]);
+        $kept = $this->createAttachedLesson(Carbon::now()->addDays(7)->setTime(10, 0), 'confirmed');
+        $excess = $this->createAttachedLesson(Carbon::now()->addDays(14)->setTime(10, 0), 'confirmed');
+
+        $this->putLessonsUsed(9)->assertStatus(200)->assertJsonPath('relinked_lessons.0.to', null);
+
+        $this->assertSame([$kept->id], $this->instance->lessons()->pluck('lessons.id')->all());
+        $this->assertFalse(\Illuminate\Support\Facades\DB::table('subscription_lessons')->where('lesson_id', $excess->id)->exists());
+    }
+
+    /**
+     * Test : Correction qui laisse de la place : aucun cours ne bouge.
+     */
+    public function test_correcting_counter_with_room_left_keeps_future_lessons(): void
+    {
+        $this->instance->update(['manual_lessons_used' => 0]);
+        $future = $this->createAttachedLesson(Carbon::now()->addDays(7)->setTime(10, 0), 'confirmed');
+
+        $this->putLessonsUsed(4)->assertStatus(200)->assertJsonPath('relinked_lessons', []);
+
+        $this->assertSame([$future->id], $this->instance->lessons()->pluck('lessons.id')->all());
+    }
+
+    /**
+     * Test : Carnet déjà dépassé (cours passé après une correction au plein) : la commande reporte ce cours
+     * sur l'abonnement suivant ; la simulation n'écrit rien ; les cours antérieurs à la correction restent.
+     */
+    public function test_relink_excess_command_moves_past_lesson_after_correction(): void
+    {
+        $this->template->courseTypes()->attach($this->courseType->id);
+        $before = $this->createAttachedLesson(Carbon::now()->subDays(20)->setTime(10, 0), 'confirmed');
+        $this->instance->resetLessonsUsedAt(10, Carbon::now()->subDays(10));
+        $this->instance->save();
+        $after = $this->createAttachedLesson(Carbon::now()->subDays(3)->setTime(10, 0), 'confirmed');
+        $this->instance->recalculateLessonsUsed();
+        $this->assertSame(11, $this->instance->fresh()->lessons_used);
+        $next = $this->createNextInstance();
+
+        $this->artisan('subscriptions:relink-excess', ['--instance' => $this->instance->id, '--include-past' => true])
+            ->assertSuccessful();
+        $this->assertSame(11, $this->instance->fresh()->lessons_used);
+        $this->assertSame(0, $next->lessons()->count());
+
+        $this->artisan('subscriptions:relink-excess', ['--instance' => $this->instance->id])->assertSuccessful();
+        $this->assertSame(0, $next->lessons()->count(), 'sans --include-past, un cours passé ne bouge pas');
+
+        $this->artisan('subscriptions:relink-excess', [
+            '--instance' => $this->instance->id, '--include-past' => true, '--apply' => true,
+        ])->assertSuccessful();
+
+        $this->assertSame([$before->id], $this->instance->lessons()->pluck('lessons.id')->all());
+        $this->assertSame([$after->id], $next->lessons()->pluck('lessons.id')->all());
+        $this->assertSame(10, $this->instance->fresh()->lessons_used);
+        $this->assertSame(10, $this->instance->fresh()->manual_lessons_used);
+        $this->assertSame(1, $next->fresh()->lessons_used);
+    }
 }

@@ -577,6 +577,10 @@ class StudentController extends Controller
 
             DB::commit();
 
+            if ($existingAccount) {
+                app(FamilyLinkService::class)->notifyNewlyVisible($existingAccount, $student, (string) $club->name);
+            }
+
             // Charger les relations
             $student->load('user');
 
@@ -936,6 +940,17 @@ class StudentController extends Controller
 
             $student->refresh();
             $student->load('user');
+
+            // Association de deux élèves : chaque compte qui voit désormais un autre élève est prévenu.
+            if ($attachedToAccount) {
+                $familyLinkService->notifyNewlyVisible($existingAccount, $student, (string) $club->name);
+            } elseif ($mergedAccounts) {
+                $familyLinkService->notifyNewlyVisible($existingAccount, $student, (string) $club->name);
+                $targetHolder = Student::where('user_id', $existingAccount->id)->orderBy('id')->first();
+                if ($targetHolder) {
+                    $familyLinkService->notifyNewlyVisible($student->user, $targetHolder, (string) $club->name);
+                }
+            }
 
             $message = 'Élève mis à jour avec succès';
             if ($attachedToAccount) {
@@ -2304,6 +2319,14 @@ class StudentController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+            }
+
+            $familyLinkService = app(FamilyLinkService::class);
+            if ($linkedStudent->user_id) {
+                $familyLinkService->notifyNewlyVisible($linkedStudent->user, $primaryStudent, (string) $club->name);
+            }
+            if ($primaryStudent->user_id && (int) $primaryStudent->user_id !== (int) $linkedStudent->user_id) {
+                $familyLinkService->notifyNewlyVisible($primaryStudent->user, $linkedStudent, (string) $club->name);
             }
 
             return response()->json([

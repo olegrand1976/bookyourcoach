@@ -812,8 +812,9 @@ class ClubController extends Controller
                 'users.name',
                 'users.email',
                 'users.phone as user_phone',
-                'users.first_name',
-                'users.last_name',
+                // Nom de la fiche d'abord : sur un compte partagé, celui du compte est le nom du titulaire.
+                DB::raw("COALESCE(NULLIF(students.first_name, ''), users.first_name) as first_name"),
+                DB::raw("COALESCE(NULLIF(students.last_name, ''), users.last_name) as last_name"),
                 'students.date_of_birth',
                 'students.level',
                 'students.total_lessons',
@@ -872,7 +873,10 @@ class ClubController extends Controller
                     }
                     
                     // Construire le nom : utiliser users.name si disponible, sinon construire depuis users.first_name/last_name, sinon depuis students.first_name/last_name
-                    if ($student->name) {
+                    if ($student->student_first_name || $student->student_last_name) {
+                        // Nom de la fiche (un compte partagé porte le nom du titulaire, pas de chaque élève)
+                        $student->name = trim(($student->student_first_name ?? '') . ' ' . ($student->student_last_name ?? '')) ?: $student->name;
+                    } elseif ($student->name) {
                         // Nom déjà construit dans users
                     } elseif ($student->first_name || $student->last_name) {
                         // Construire depuis users.first_name et users.last_name

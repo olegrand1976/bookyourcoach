@@ -1798,6 +1798,18 @@ class SubscriptionController extends Controller
                 $instance->checkAndUpdateStatus();
             }
 
+            // Compteur corrigé : les cours à venir qui ne tiennent plus dans le carnet passent sur
+            // l'abonnement suivant (sinon ils le feraient dépasser sa capacité une fois passés).
+            $relinkedLessons = [];
+            if ((int) $oldValues['lessons_used'] !== (int) $instance->lessons_used
+                || (int) $oldValues['manual_lessons_used'] !== (int) $instance->manual_lessons_used) {
+                $relinkedLessons = app(\App\Services\SubscriptionCounterRepairService::class)
+                    ->relinkExcessLessons($instance, $user);
+                if ($relinkedLessons !== []) {
+                    $instance->refresh();
+                }
+            }
+
             // « Dernier abonnement » modifié : réappliquer tout de suite la fin des séries de l'élève.
             if ($lastSubscriptionChanged) {
                 foreach ($instance->students as $student) {
@@ -1893,10 +1905,19 @@ class SubscriptionController extends Controller
             // Recharger les relations
             $instance->load(['subscription.template.courseTypes', 'students.user']);
 
+            $message = 'Abonnement modifié avec succès';
+            if ($relinkedLessons !== []) {
+                $toNext = count(array_filter($relinkedLessons, fn ($m) => $m['to'] !== null));
+                $orphans = count($relinkedLessons) - $toNext;
+                $message .= '. Cours à venir au-delà de la capacité : '.$toNext.' reporté(s) sur l\'abonnement suivant'
+                    .($orphans > 0 ? ', '.$orphans.' sans abonnement disponible' : '').'.';
+            }
+
             return response()->json([
                 'success' => true,
-                'message' => 'Abonnement modifié avec succès',
-                'data' => $instance
+                'message' => $message,
+                'data' => $instance,
+                'relinked_lessons' => $relinkedLessons,
             ]);
 
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {

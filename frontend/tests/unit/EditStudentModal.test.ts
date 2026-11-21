@@ -236,4 +236,21 @@ describe('EditStudentModal — email de l’élève', () => {
 
     expect(put).toHaveBeenCalledWith('/club/students/12', expect.objectContaining({ email: '' }))
   })
+
+
+  it('reprend le nom de la fiche, pas celui du compte partagé (titulaire du foyer)', async () => {
+    put.mockResolvedValue({ data: { success: true, message: 'ok', data: student } })
+    const w = mount(EditStudentModal, {
+      props: {
+        // Ligne de la liste club : first_name/last_name peuvent venir du compte, student_* de la fiche.
+        student: { ...student, first_name: 'Paul', last_name: 'Martin', student_first_name: 'Léa', student_last_name: 'Martin' },
+        embedded: true,
+      },
+      global: { stubs: { StudentInviteCodeCard: true } },
+    })
+
+    await submitWithEmail(w as any, 'lea@example.be')
+
+    expect(put).toHaveBeenCalledWith('/club/students/12', expect.objectContaining({ first_name: 'Léa', last_name: 'Martin' }))
+  })
 })

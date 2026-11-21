@@ -605,6 +605,14 @@ const calculatedAge = computed(() => {
 
 // Helper pour obtenir le nom et prénom depuis student
 const extractNameFromStudent = (student) => {
+  // Nom de la fiche d'abord : celui du compte est le nom du titulaire quand le compte est partagé (foyer),
+  // l'enregistrer écraserait le nom de l'élève.
+  if (student.student_first_name || student.student_last_name) {
+    return {
+      first_name: student.student_first_name || '',
+      last_name: student.student_last_name || ''
+    }
+  }
   if (student.first_name || student.last_name) {
     return {
       first_name: student.first_name || '',
@@ -617,13 +625,6 @@ const extractNameFromStudent = (student) => {
     return {
       first_name: parts[0] || '',
       last_name: parts.slice(1).join(' ') || ''
-    }
-  }
-  // Si on a student_first_name et student_last_name
-  if (student.student_first_name || student.student_last_name) {
-    return {
-      first_name: student.student_first_name || '',
-      last_name: student.student_last_name || ''
     }
   }
   return { first_name: '', last_name: '' }

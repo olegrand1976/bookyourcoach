@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Student;
 use App\Models\User;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -313,6 +312,40 @@ class FamilyLinkService
 
         $this->detachFamilyLinks($student->id, (int) $student->user_id);
         $this->detachMergeLinksFromGroup($student->id, (int) $student->user_id);
+    }
+
+    /**
+     * E-mail au compte élève qui voit désormais un autre élève (rattachement, fusion, lien par le club).
+     * Rien si le compte n'est pas un compte élève, n'a pas d'email valide ou si son titulaire a coupé
+     * les notifications. Un échec d'envoi ne remet jamais l'association en cause.
+     */
+    public function notifyNewlyVisible(?User $account, Student $student, string $clubName): bool
+    {
+        if (! $account || $account->primaryRole() !== User::ROLE_STUDENT
+            || ! filter_var(trim((string) $account->email), FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        $holder = Student::where('user_id', $account->id)->orderBy('id')->first();
+        if ($holder && $holder->notifications_enabled === false) {
+            return false;
+        }
+
+        $name = trim(($student->first_name ?? '').' '.($student->last_name ?? '')) ?: ($student->name ?? 'Élève');
+
+        try {
+            $account->notify(new \App\Notifications\StudentHouseholdLinkedNotification($clubName, $name));
+        } catch (\Throwable $e) {
+            Log::error('Association d\'élèves : e-mail au compte impossible', [
+                'account_user_id' => $account->id,
+                'student_id' => $student->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

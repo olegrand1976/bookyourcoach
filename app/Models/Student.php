@@ -260,13 +260,17 @@ class Student extends Model
      */
     public function getNameAttribute(): ?string
     {
-        // Si l'étudiant a un user avec un nom, utiliser celui-ci
+        // Le nom de la fiche d'abord : un compte partagé (foyer) porte plusieurs élèves,
+        // son nom est celui du titulaire, pas de chacun d'eux.
+        $parts = array_filter([trim((string) $this->first_name), trim((string) $this->last_name)]);
+        if (! empty($parts)) {
+            return implode(' ', $parts);
+        }
+
         if ($this->relationLoaded('user') && $this->user && $this->user->name) {
             return $this->user->name;
         }
-        
-        // Sinon, combiner first_name et last_name
-        $parts = array_filter([$this->first_name, $this->last_name]);
-        return !empty($parts) ? implode(' ', $parts) : null;
+
+        return null;
     }
 }
