@@ -1125,6 +1125,7 @@ import { useNuxtApp } from '#app'
 import { useRoute } from 'vue-router'
 import { useToast } from '~/composables/useToast'
 import SubscriptionCoherenceAudit from '~/components/club/SubscriptionCoherenceAudit.vue'
+import { expiresAtAfterStartChange, localDateString, toLocalDateInput } from '~/utils/subscriptionDates'
 
 const route = useRoute()
 
@@ -1225,7 +1226,7 @@ const form = ref({
 
 const assignForm = ref({
   student_ids: [],
-  started_at: new Date().toISOString().split('T')[0],
+  started_at: localDateString(),
   expires_at: ''
 })
 
@@ -1745,16 +1746,6 @@ const getProjectedEndDetail = (instance) => {
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-// Date de l'API (minuit local sérialisé en UTC, ex. 2026-09-08T22:00:00Z pour le 09/09) → AAAA-MM-JJ local.
-// Un simple split('T') recule d'un jour à chaque enregistrement.
-const toLocalDateInput = (value) => {
-  if (!value) return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return String(value).split('T')[0]
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 // Ouvrir la modale d'édition d'une instance
 const openEditInstanceModal = async (instance) => {
   editingInstance.value = instance
@@ -1775,13 +1766,11 @@ const openEditInstanceModal = async (instance) => {
 }
 
 // Watcher pour recalculer automatiquement la date d'expiration si la date de début change
-watch(() => editForm.value.started_at, (newStartedAt) => {
-  if (newStartedAt && selectedSubscription.value?.template?.validity_months) {
-    // Recalculer automatiquement la date d'expiration basée sur validity_months du template
-    const startDate = new Date(newStartedAt)
-    const expiresDate = new Date(startDate)
-    expiresDate.setMonth(expiresDate.getMonth() + selectedSubscription.value.template.validity_months)
-    editForm.value.expires_at = expiresDate.toISOString().split('T')[0]
+// (pas à l'ouverture de la modale : une date de fin prolongée à la main serait écrasée)
+watch(() => editForm.value.started_at, (newStartedAt, oldStartedAt) => {
+  const expiresAt = expiresAtAfterStartChange(newStartedAt, oldStartedAt, selectedSubscription.value?.template?.validity_months)
+  if (expiresAt) {
+    editForm.value.expires_at = expiresAt
   }
 })
 

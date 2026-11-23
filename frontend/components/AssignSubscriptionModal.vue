@@ -315,6 +315,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import { addMonthsToDate, localDateString } from '~/utils/subscriptionDates'
 
 const props = defineProps({
   student: {
@@ -430,8 +431,6 @@ const calculateExpirationDate = () => {
     return
   }
   
-  const startDate = new Date(form.value.started_at)
-  
   // Utiliser validity_months du template si disponible
   let monthsToAdd = selectedTemplate.value.validity_months || 12
   
@@ -447,12 +446,8 @@ const calculateExpirationDate = () => {
     }
   }
   
-  // Ajouter les mois à la date de début
-  const expirationDate = new Date(startDate)
-  expirationDate.setMonth(expirationDate.getMonth() + monthsToAdd)
-  
-  // Formater en YYYY-MM-DD
-  calculatedExpiresAt.value = expirationDate.toISOString().split('T')[0]
+  // Ajouter les mois à la date de début (calcul sur le calendrier : pas de jour perdu au passage à l'heure d'été)
+  calculatedExpiresAt.value = addMonthsToDate(form.value.started_at, monthsToAdd)
   form.value.expires_at = calculatedExpiresAt.value
 }
 
@@ -524,7 +519,7 @@ const loadStudents = async () => {
     }
     
     // Initialiser la date de début avec aujourd'hui
-    form.value.started_at = new Date().toISOString().split('T')[0]
+    form.value.started_at = localDateString()
     // Réinitialiser lessons_used
     form.value.lessons_used = 0
   } catch (error) {
