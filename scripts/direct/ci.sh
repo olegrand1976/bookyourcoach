@@ -126,10 +126,11 @@ COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 EOF
   docker run --rm -v "$PWD:/app" -w /app -v "$cache:/tmp/composer-cache" -e COMPOSER_CACHE_DIR=/tmp/composer-cache \
     "$PHP_CI_IMAGE" bash -euo pipefail -c '
-      php -v | head -1
+      php -v | sed -n 1p
       php -r "exit(PHP_MAJOR_VERSION.\".\".PHP_MINOR_VERSION === \"8.3\" ? 0 : 1);" || { echo "PHP 8.3 attendu"; exit 1; }
+      modules="$(php -m)"  # lu une fois : « php -m | grep -q » échouerait par SIGPIPE (pipefail)
       for e in mbstring xml ctype fileinfo json tokenizer pdo pdo_sqlite sqlite3; do
-        php -m | grep -qix "$e" || { echo "extension PHP manquante : $e"; exit 1; }
+        grep -qix "$e" <<<"$modules" || { echo "extension PHP manquante : $e"; exit 1; }
       done
       composer install --no-interaction --prefer-dist --optimize-autoloader
       mkdir -p database && touch database/testing.sqlite
