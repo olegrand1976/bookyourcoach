@@ -206,3 +206,16 @@ Voir la [documentation de déploiement](docs/PRODUCTION_DEPLOYMENT.md) pour plus
 ---
 
 **Développé avec ❤️ pour la communauté sportive** 🏆
+
+## Repli sans GitHub Actions
+
+Décision d'Olivier du 30/11/2026 : GitHub Actions en dernier recours seulement. La CI passe par la chaîne locale
+(Z620, dellstation en repli), qui appelle `scripts/direct` :
+
+- `scripts/direct/ci.sh [<sha>] [--statut]` : mêmes contrôles que `phpunit.yml` (PHP 8.3 en conteneur officiel,
+  `composer install`, suite PHPUnit complète sur SQLite) et `secrets.yml` (gitleaks avec `.gitleaks.toml` sur les
+  commits de la branche), dans une copie propre du commit ; `--statut` publie le statut de commit `direct-ci`.
+- `scripts/direct/deploy-prod-gcp.sh [--commit <sha>] [--confirmer-prod]` : mêmes étapes que
+  `deploy-production-security.yml` (production Cloud Run). Jamais lancé par la chaîne : manuel, essai à blanc par
+  défaut, `--confirmer-prod` pour exécuter avec les identifiants gcloud de la machine ; exige `direct-ci` vert.
+- `scripts/direct/coherence_test.sh` : vérifie que ces scripts rejouent toujours les commandes des workflows.
