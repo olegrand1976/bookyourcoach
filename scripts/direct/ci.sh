@@ -16,7 +16,7 @@
 #   gitleaks : gitleaks (image officielle ghcr.io/gitleaks/gitleaks) avec .gitleaks.toml sur les commits propres au
 #              commit testé : origin/main..<commit> (comme sur une pull request), ou le seul <commit> s'il est déjà
 #              sur main/develop (comme sur un push) ;
-#   phpunit  : PHP 8.3 (conteneur officiel php:8.3-cli, extensions du workflow incluses, memory_limit=1G), composer
+#   phpunit  : PHP 8.3 (conteneur officiel php:8.3-cli + gd, extensions du workflow incluses, memory_limit=1G), composer
 #              install --no-interaction --prefer-dist --optimize-autoloader, base SQLite database/testing.sqlite,
 #              php -d memory_limit=1G vendor/bin/phpunit (suite complète).
 #
@@ -24,6 +24,7 @@
 set -euo pipefail
 
 PHP_IMAGE=php:8.3-cli
+PHP_CI_IMAGE=ci-direct/bookyourcoach-php:8.3
 COMPOSER_IMAGE=composer:2
 GITLEAKS_IMAGE=ghcr.io/gitleaks/gitleaks:v8.24.3
 COMMIT=HEAD
@@ -113,9 +114,18 @@ job_gitleaks() {
 job_phpunit() {
   local cache="${XDG_CACHE_HOME:-$HOME/.cache}/ci-direct/composer"
   mkdir -p "$cache"
+  # PHP 8.3 officiel + gd (présente d'office dans le PHP des runners GitHub, exigée par simplesoftwareio/simple-qrcode
+  # dans composer.lock) + composer.
+  docker build -q -t "$PHP_CI_IMAGE" - <<EOF
+FROM ${COMPOSER_IMAGE} AS composer
+FROM ${PHP_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends libpng-dev libjpeg-dev libfreetype6-dev unzip git \\
+ && docker-php-ext-configure gd --with-jpeg --with-freetype && docker-php-ext-install gd \\
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+EOF
   docker run --rm -v "$PWD:/app" -w /app -v "$cache:/tmp/composer-cache" -e COMPOSER_CACHE_DIR=/tmp/composer-cache \
-    -v "$(docker_composer):/usr/local/bin/composer:ro" \
-    "$PHP_IMAGE" bash -euo pipefail -c '
+    "$PHP_CI_IMAGE" bash -euo pipefail -c '
       php -v | head -1
       php -r "exit(PHP_MAJOR_VERSION.\".\".PHP_MINOR_VERSION === \"8.3\" ? 0 : 1);" || { echo "PHP 8.3 attendu"; exit 1; }
       for e in mbstring xml ctype fileinfo json tokenizer pdo pdo_sqlite sqlite3; do
@@ -125,14 +135,6 @@ job_phpunit() {
       mkdir -p database && touch database/testing.sqlite
       php -d memory_limit=1G vendor/bin/phpunit'
 }
-# Binaire composer extrait de l'image officielle (une fois par lancement).
-docker_composer() {
-  local f="$TRAVAIL/composer"
-  [ -f "$f" ] || docker run --rm --entrypoint cat "$COMPOSER_IMAGE" /usr/bin/composer >"$f"
-  chmod +x "$f"
-  echo "$f"
-}
-
 statut pending "tests en cours"
 debut=$(date +%s)
 if [ -f "$SRC/scripts/direct/coherence_test.sh" ]; then
