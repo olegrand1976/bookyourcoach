@@ -36,8 +36,16 @@ done
 
 # --- Détection de secrets → ci.sh (job gitleaks) --------------------------------------------------------------------
 [ "$(jobs_de "$SECRETS_YML")" = "gitleaks " ] || ko "jobs de ${SECRETS_YML} : « $(jobs_de "$SECRETS_YML")» ≠ « gitleaks »"
-contient "$SECRETS_YML" 'uses: gitleaks/gitleaks-action@v2' "action gitleaks"
-contient "$SECRETS_YML" 'GITLEAKS_CONFIG: .gitleaks.toml' "configuration gitleaks"
+# Deux formes admises : l'action gitleaks (push / pull_request) ou, en lancement manuel seul, l'image gitleaks de
+# même version que ci.sh sur une plage de commits (l'action analyserait tout l'historique, fuite de 2025 comprise).
+if grep -qF 'uses: gitleaks/gitleaks-action@v2' "$SECRETS_YML"; then
+  contient "$SECRETS_YML" 'GITLEAKS_CONFIG: .gitleaks.toml' "configuration gitleaks"
+else
+  img="$(sed -n 's/^GITLEAKS_IMAGE=//p' "$CI_SH")"
+  contient "$SECRETS_YML" "uses: docker://${img}" "image gitleaks (même version que ${CI_SH})"
+  contient "$SECRETS_YML" '--config=/github/workspace/.gitleaks.toml' "configuration gitleaks"
+  contient "$SECRETS_YML" '--log-opts=' "plage de commits"
+fi
 contient "$CI_SH" 'GITLEAKS_CONFIG=.gitleaks.toml' "configuration gitleaks"
 contient "$CI_SH" 'GITLEAKS_IMAGE=ghcr.io/gitleaks/gitleaks:v8' "image gitleaks"
 
