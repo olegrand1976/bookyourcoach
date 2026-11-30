@@ -84,7 +84,10 @@ steps:
           "GOOGLE_CALENDAR_CLIENT_ID: \"81947935268-qqk9p60v8mm6p8rd3prif96ffhvc3fm0.apps.googleusercontent.com\"" \
           "GOOGLE_CALENDAR_REDIRECT_URI: \"${_API_PUBLIC_URL}/api/google-calendar/callback\"" \
           "GOOGLE_CALENDAR_APPLICATION_NAME: BOOKYOURCOACH" \
-          "GEMINI_MODEL: gemini-2.5-flash" \
+          "GEMINI_MODEL: gemini-3.8-flash" \
+          "GEMINI_IMAGE_MODEL: gemini-3.1-flash-image" \
+          "GOOGLE_CLOUD_PROJECT: $PROJECT_ID" \
+          "VERTEX_LOCATION: eu" \
           > "$$ENV_FILE"
         gcloud run deploy ${_API_SERVICE} \
           --project="$PROJECT_ID" --image="$$IMAGE" --region="${_RUN_REGION}" \
@@ -93,7 +96,7 @@ steps:
           --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}" \
           --vpc-connector="$$CONNECTOR" --vpc-egress=private-ranges-only \
           --env-vars-file="$$ENV_FILE" \
-          --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest,REDIS_HOST=premedica-redis-host:latest,MAIL_PASSWORD=bookyourcoach-mail-password-prod:latest,GOOGLE_CALENDAR_CLIENT_SECRET=bookyourcoach-google-client-secret-prod:latest,GEMINI_API_KEY=bookyourcoach-gemini-api-key-prod:latest" \
+          --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest,REDIS_HOST=premedica-redis-host:latest,MAIL_PASSWORD=bookyourcoach-mail-password-prod:latest,GOOGLE_CALENDAR_CLIENT_SECRET=bookyourcoach-google-client-secret-prod:latest" \
           --quiet
         gcloud run services add-iam-policy-binding ${_API_SERVICE} \
           --project="$PROJECT_ID" --region="${_RUN_REGION}" \

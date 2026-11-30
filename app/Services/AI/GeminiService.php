@@ -2,66 +2,60 @@
 
 namespace App\Services\AI;
 
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class GeminiService
 {
-    protected $apiKey;
-    protected $model;
-    protected $baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
+    protected string $model;
 
-    public function __construct()
+    protected VertexAiClient $vertex;
+
+    public function __construct(?VertexAiClient $vertex = null)
     {
-        $this->apiKey = config('services.gemini.api_key');
-        $this->model = config('services.gemini.model', 'gemini-2.5-flash');
+        $this->vertex = $vertex ?? app(VertexAiClient::class);
+        $this->model = (string) config('services.gemini.model', 'gemini-3.8-flash');
     }
 
     /**
-     * Générer du contenu avec Gemini
-     * Options: temperature, topK, topP, maxTokens, model (override du modèle par appel)
+     * Générer du contenu avec Gemini (Vertex AI UE, jeton du compte de service, sans clé).
+     * Options: temperature, topK, topP, maxTokens, model (override du modèle par appel),
+     * fonction (étiquette de coût [a-z0-9_-]).
+     * Renvoie null en cas d'erreur : le code Vertex est journalisé par VertexAiClient.
      */
     public function generateContent(string $prompt, array $options = []): ?string
     {
         $model = $options['model'] ?? $this->model;
-        try {
-            $response = Http::timeout(30)->post(
-                "{$this->baseUrl}/models/{$model}:generateContent?key={$this->apiKey}",
+        $data = $this->vertex->generateContent($model, [
+            'contents' => [
                 [
-                    'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt]
-                            ]
-                        ]
+                    'role' => 'user',
+                    'parts' => [
+                        ['text' => $prompt],
                     ],
-                    'generationConfig' => [
-                        'temperature' => $options['temperature'] ?? 0.7,
-                        'topK' => $options['topK'] ?? 40,
-                        'topP' => $options['topP'] ?? 0.95,
-                        'maxOutputTokens' => $options['maxTokens'] ?? 2048,
-                    ],
-                ]
-            );
+                ],
+            ],
+            'generationConfig' => [
+                'temperature' => $options['temperature'] ?? 0.7,
+                'topK' => $options['topK'] ?? 40,
+                'topP' => $options['topP'] ?? 0.95,
+                'maxOutputTokens' => $options['maxTokens'] ?? 2048,
+            ],
+        ], $options['fonction'] ?? null);
 
-            if ($response->successful()) {
-                $data = $response->json();
-                return $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            }
+        return VertexAiClient::firstText($data);
+    }
 
-            Log::error('Gemini API Error', [
-                'status' => $response->status(),
-                'body' => $response->body()
-            ]);
+    /**
+     * Dernière erreur Vertex (statut HTTP, code, message) : pour le diagnostic.
+     */
+    public function lastError(): ?array
+    {
+        return $this->vertex->lastError();
+    }
 
-            return null;
-        } catch (\Exception $e) {
-            Log::error('Gemini Service Exception', [
-                'message' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-            return null;
-        }
+    public function model(): string
+    {
+        return $this->model;
     }
 
     /**
@@ -73,7 +67,8 @@ class GeminiService
         
         $response = $this->generateContent($prompt, [
             'temperature' => 0.3, // Plus déterministe pour l'analyse
-            'maxTokens' => 4096
+            'maxTokens' => 4096,
+            'fonction' => 'analyse_'.$analysisType,
         ]);
 
         if (!$response) {
@@ -209,6 +204,7 @@ PROMPT;
         $response = $this->generateContent($prompt, [
             'temperature' => 0.25,
             'maxTokens' => 4096,
+            'fonction' => 'planning_quotidien_club',
         ]);
 
         if (! $response) {
@@ -244,15 +240,28 @@ PROMPT;
         return $this->generateContent($prompt, [
             'temperature' => 0.35,
             'maxTokens' => 500,
+            'fonction' => 'conseil_recurrence',
         ]);
     }
 
     /**
-     * Vérifier si le service est disponible
+     * Vérifier si le service est disponible : Vertex AI activé et configuré dans l'UE.
+     * (Le jeton n'est pas demandé ici : une panne d'authentification est journalisée à l'appel.)
      */
     public function isAvailable(): bool
     {
-        return !empty($this->apiKey);
+        if (! $this->vertex->isEnabled()) {
+            return false;
+        }
+        try {
+            $this->vertex->modelsBaseUrl();
+
+            return true;
+        } catch (VertexConfigurationException $e) {
+            Log::error('Vertex AI: configuration refusée', ['message' => $e->getMessage()]);
+
+            return false;
+        }
     }
 
     /**
@@ -260,34 +269,21 @@ PROMPT;
      */
     public function chat(array $messages, array $options = []): ?string
     {
-        try {
-            $contents = array_map(function ($msg) {
-                return [
-                    'role' => $msg['role'] === 'assistant' ? 'model' : 'user',
-                    'parts' => [['text' => $msg['content']]]
-                ];
-            }, $messages);
+        $contents = array_map(function ($msg) {
+            return [
+                'role' => $msg['role'] === 'assistant' ? 'model' : 'user',
+                'parts' => [['text' => $msg['content']]],
+            ];
+        }, $messages);
 
-            $response = Http::timeout(30)->post(
-                "{$this->baseUrl}/models/{$this->model}:generateContent?key={$this->apiKey}",
-                [
-                    'contents' => $contents,
-                    'generationConfig' => [
-                        'temperature' => $options['temperature'] ?? 0.9,
-                        'maxOutputTokens' => $options['maxTokens'] ?? 2048,
-                    ],
-                ]
-            );
+        $data = $this->vertex->generateContent($this->model, [
+            'contents' => $contents,
+            'generationConfig' => [
+                'temperature' => $options['temperature'] ?? 0.9,
+                'maxOutputTokens' => $options['maxTokens'] ?? 2048,
+            ],
+        ], $options['fonction'] ?? 'chat');
 
-            if ($response->successful()) {
-                $data = $response->json();
-                return $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            }
-
-            return null;
-        } catch (\Exception $e) {
-            Log::error('Gemini Chat Exception', ['message' => $e->getMessage()]);
-            return null;
-        }
+        return VertexAiClient::firstText($data);
     }
 }

@@ -62,17 +62,24 @@ return [
         'label' => env('GITHUB_PLANNING_ISSUES_LABEL', 'veille-planning'),
     ],
 
+    // IA : Gemini sur Vertex AI dans l'UE, jeton du compte de service d'exécution (ADC), aucune clé API.
+    // Étiquettes {app: bookyourcoach, env: prod|staging|inconnu, fonction} sur chaque requête.
+    'vertex' => [
+        'enabled' => env('VERTEX_AI_ENABLED', true),
+        'project' => env('GOOGLE_CLOUD_PROJECT', 'premedica-prod-2025'),
+        // « eu » (multirégion, aiplatform.eu.rep.googleapis.com) ou une région europe-* de l'UE ; sinon refus.
+        'location' => env('VERTEX_LOCATION', 'eu'),
+        'token_cache_store' => env('VERTEX_TOKEN_CACHE_STORE', 'file'),
+    ],
+
     'gemini' => [
-        'api_key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+        // gemini-2.5-flash et Imagen ne sont pas servis sur Vertex AI « eu » : modèles du catalogue UE.
+        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
         'text_models' => [
-            'gemini-1.5-pro',
-            'gemini-1.5-flash',
-            'gemini-2.5-flash',
+            env('GEMINI_MODEL', 'gemini-3.8-flash'),
         ],
         'image_models' => [
-            'imagen-4.0-generate-001',
-            'imagen-4.0-fast-generate-001',
+            env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
         ],
     ],
 

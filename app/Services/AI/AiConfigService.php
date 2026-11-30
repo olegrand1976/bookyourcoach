@@ -12,20 +12,18 @@ class AiConfigService
     public function getTextModels(): array
     {
         return config('services.gemini.text_models', [
-            'gemini-1.5-pro',
-            'gemini-1.5-flash',
-            'gemini-2.5-flash',
+            config('services.gemini.model', 'gemini-3.8-flash'),
         ]);
     }
 
     /**
-     * Liste des modèles image par ordre de préférence (Imagen 4 standard > fast).
+     * Liste des modèles image par ordre de préférence (Gemini image servi sur Vertex AI « eu » ;
+     * Imagen est arrêté et absent du catalogue UE).
      */
     public function getImageModels(): array
     {
         return config('services.gemini.image_models', [
-            'imagen-4.0-generate-001',
-            'imagen-4.0-fast-generate-001',
+            'gemini-3.1-flash-image',
         ]);
     }
 
@@ -35,7 +33,7 @@ class AiConfigService
     public function getDefaultTextModel(): string
     {
         $models = $this->getTextModels();
-        return $models[0] ?? config('services.gemini.model', 'gemini-2.5-flash');
+        return $models[0] ?? config('services.gemini.model', 'gemini-3.8-flash');
     }
 
     /**
@@ -44,7 +42,7 @@ class AiConfigService
     public function getDefaultImageModel(): string
     {
         $models = $this->getImageModels();
-        return $models[0] ?? 'imagen-4.0-generate-001';
+        return $models[0] ?? 'gemini-3.1-flash-image';
     }
 
     /**
@@ -53,7 +51,7 @@ class AiConfigService
     public function getWorkingTextModel(GeminiService $gemini): ?string
     {
         foreach ($this->getTextModels() as $model) {
-            $response = $gemini->generateContent('Réponds par OK.', ['model' => $model, 'maxTokens' => 10]);
+            $response = $gemini->generateContent('Réponds par OK.', ['model' => $model, 'maxTokens' => 10, 'fonction' => 'choix_modele']);
             if ($response !== null && trim($response) !== '') {
                 return $model;
             }
