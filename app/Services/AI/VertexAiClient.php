@@ -31,8 +31,7 @@ class VertexAiClient
 
     public function __construct(
         protected VertexAccessTokenProvider $tokens
-    ) {
-    }
+    ) {}
 
     public function isEnabled(): bool
     {

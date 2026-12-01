@@ -33,6 +33,7 @@ class AiConfigService
     public function getDefaultTextModel(): string
     {
         $models = $this->getTextModels();
+
         return $models[0] ?? config('services.gemini.model', 'gemini-3.8-flash');
     }
 
@@ -42,6 +43,7 @@ class AiConfigService
     public function getDefaultImageModel(): string
     {
         $models = $this->getImageModels();
+
         return $models[0] ?? 'gemini-3.1-flash-image';
     }
 
@@ -57,6 +59,7 @@ class AiConfigService
             }
             Log::warning('AiConfigService: text model failed', ['model' => $model]);
         }
+
         return null;
     }
 }

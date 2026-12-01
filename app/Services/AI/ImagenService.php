@@ -81,13 +81,14 @@ class ImagenService
     protected function storeImage(string $base64, string $subDir): string
     {
         $disk = Storage::disk('public');
-        $filename = uniqid('img_', true) . '.png';
+        $filename = uniqid('img_', true).'.png';
         $path = "{$subDir}/{$filename}";
         $decoded = base64_decode($base64, true);
         if ($decoded === false) {
             throw new \InvalidArgumentException('Invalid base64 image data');
         }
         $disk->put($path, $decoded);
+
         return $path;
     }
 

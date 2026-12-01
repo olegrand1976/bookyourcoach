@@ -64,14 +64,14 @@ class GeminiService
     public function analyzeData(array $data, string $analysisType, string $instructions = ''): ?array
     {
         $prompt = $this->buildAnalysisPrompt($data, $analysisType, $instructions);
-        
+
         $response = $this->generateContent($prompt, [
             'temperature' => 0.3, // Plus déterministe pour l'analyse
             'maxTokens' => 4096,
             'fonction' => 'analyse_'.$analysisType,
         ]);
 
-        if (!$response) {
+        if (! $response) {
             return null;
         }
 
@@ -85,7 +85,7 @@ class GeminiService
     protected function buildAnalysisPrompt(array $data, string $analysisType, string $instructions): string
     {
         $dataJson = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        
+
         return <<<PROMPT
 Tu es un expert en analyse de données pour une plateforme de réservation de cours sportifs (natation, fitness, équitation, etc.).
 
@@ -139,7 +139,7 @@ PROMPT;
         } catch (\Exception $e) {
             Log::warning('Failed to parse JSON from Gemini response', [
                 'response' => $response,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ]);
         }
 
