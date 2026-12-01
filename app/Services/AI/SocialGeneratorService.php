@@ -14,8 +14,7 @@ class SocialGeneratorService
         protected GeminiService $gemini,
         protected ImagenService $imagen,
         protected AiConfigService $aiConfig
-    ) {
-    }
+    ) {}
 
     /**
      * Greffe les mots-clés du style cartoon enfant sur tout prompt image.
@@ -25,9 +24,10 @@ class SocialGeneratorService
         $style = ActivibeCmPrompt::IMAGE_STYLE_SUFFIX;
         $trimmed = trim($basePrompt);
         if (str_ends_with($trimmed, '.')) {
-            return $trimmed . ' ' . $style;
+            return $trimmed.' '.$style;
         }
-        return $trimmed . '. ' . $style;
+
+        return $trimmed.'. '.$style;
     }
 
     /**
@@ -47,15 +47,17 @@ class SocialGeneratorService
         $systemPrompt = ActivibeCmPrompt::getSystemPrompt();
         $userPrompt = $this->buildMonthlyPlanningPrompt($monthStart, $monthEnd);
 
-        $fullPrompt = $systemPrompt . "\n\n---\n\n" . $userPrompt;
+        $fullPrompt = $systemPrompt."\n\n---\n\n".$userPrompt;
         $response = $this->gemini->generateContent($fullPrompt, [
             'model' => $model,
             'temperature' => 0.8,
             'maxTokens' => 8192,
+            'fonction' => 'reseaux_sociaux',
         ]);
 
         if ($response === null) {
             Log::error('SocialGeneratorService: Gemini returned null');
+
             return [];
         }
 
@@ -70,7 +72,7 @@ class SocialGeneratorService
 
         foreach ($postsData as $i => $item) {
             $text = $item['text'] ?? '';
-            if ($text !== '' && !str_contains($text, 'Généré avec l\'IA Activibe')) {
+            if ($text !== '' && ! str_contains($text, 'Généré avec l\'IA Activibe')) {
                 $text .= $suffix;
             }
             $imagePrompt = $this->logicUpdateImagePrompt($item['image_prompt'] ?? 'Children in a friendly sports activity.');
@@ -126,14 +128,15 @@ PROMPT;
         $cleaned = trim($cleaned);
 
         $decoded = json_decode($cleaned, true);
-        if (!is_array($decoded)) {
+        if (! is_array($decoded)) {
             Log::warning('SocialGeneratorService: invalid JSON from Gemini', ['response' => substr($response, 0, 500)]);
+
             return [];
         }
 
         $out = [];
         foreach (array_slice($decoded, 0, 8) as $item) {
-            if (!is_array($item)) {
+            if (! is_array($item)) {
                 continue;
             }
             $out[] = [
@@ -143,6 +146,7 @@ PROMPT;
                 'image_prompt' => $item['image_prompt'] ?? '',
             ];
         }
+
         return $out;
     }
 
@@ -159,6 +163,7 @@ PROMPT;
         if (str_contains($type, 'Fun')) {
             return 'Fun Fact';
         }
+
         return 'Conseil';
     }
 

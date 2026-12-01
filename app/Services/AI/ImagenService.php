@@ -2,20 +2,22 @@
 
 namespace App\Services\AI;
 
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
+/**
+ * Génération d'images sur Vertex AI UE (modèle Gemini image, generateContent avec responseModalities IMAGE).
+ * Imagen (:predict) est arrêté par Google et n'est pas servi dans la multirégion « eu » : il n'est plus appelé.
+ */
 class ImagenService
 {
-    protected string $apiKey;
-
-    protected string $baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
+    protected VertexAiClient $vertex;
 
     public function __construct(
-        protected AiConfigService $aiConfig
+        protected AiConfigService $aiConfig,
+        ?VertexAiClient $vertex = null
     ) {
-        $this->apiKey = config('services.gemini.api_key');
+        $this->vertex = $vertex ?? app(VertexAiClient::class);
     }
 
     /**
@@ -24,77 +26,52 @@ class ImagenService
      */
     public function generateImage(string $prompt, array $options = []): ?string
     {
-        $sampleCount = $options['sampleCount'] ?? 1;
         $subDir = $options['subDir'] ?? 'social-posts';
 
         foreach ($this->aiConfig->getImageModels() as $model) {
-            $result = $this->callPredict($model, $prompt, $sampleCount);
+            $result = $this->callGenerateImage($model, $prompt, $options['fonction'] ?? 'image_reseaux_sociaux');
             if ($result !== null) {
                 return $this->storeImage($result, $subDir);
             }
-            Log::warning('ImagenService: model failed', ['model' => $model]);
+            Log::warning('ImagenService: model failed', ['model' => $model, 'error' => $this->vertex->lastError()]);
         }
 
         return null;
     }
 
     /**
-     * Appel REST :predict
+     * Appel Vertex generateContent d'un modèle image : renvoie l'image en base64 ou null.
      */
-    protected function callPredict(string $model, string $prompt, int $sampleCount): ?string
+    protected function callGenerateImage(string $model, string $prompt, string $fonction): ?string
     {
-        try {
-            $response = Http::timeout(60)->post(
-                "{$this->baseUrl}/models/{$model}:predict?key={$this->apiKey}",
-                [
-                    'instances' => [
-                        ['prompt' => $prompt],
-                    ],
-                    'parameters' => [
-                        'sampleCount' => $sampleCount,
-                    ],
-                ]
-            );
+        $data = $this->vertex->generateContent($model, [
+            'contents' => [
+                ['role' => 'user', 'parts' => [['text' => $prompt]]],
+            ],
+            'generationConfig' => [
+                'responseModalities' => ['IMAGE'],
+                'candidateCount' => 1,
+            ],
+        ], $fonction, 60);
 
-            if (!$response->successful()) {
-                Log::error('Imagen API Error', [
-                    'model' => $model,
-                    'status' => $response->status(),
-                    'body' => $response->body(),
-                ]);
-                return null;
-            }
-
-            $data = $response->json();
-            return $this->extractImageBase64($data);
-        } catch (\Exception $e) {
-            Log::error('Imagen Service Exception', [
-                'model' => $model,
-                'message' => $e->getMessage(),
-            ]);
-            return null;
-        }
+        return $data === null ? null : $this->extractImageBase64($data);
     }
 
     /**
-     * Extrait le base64 de la réponse (format variable selon l'API).
+     * Extrait le base64 de la première image (parts[].inlineData) de la réponse.
      */
     protected function extractImageBase64(array $data): ?string
     {
-        $predictions = $data['predictions'] ?? null;
-        if (!is_array($predictions) || empty($predictions)) {
-            return null;
+        foreach ($data['candidates'][0]['content']['parts'] ?? [] as $part) {
+            $inline = $part['inlineData'] ?? $part['inline_data'] ?? null;
+            if (is_array($inline) && ! empty($inline['data'])) {
+                return $inline['data'];
+            }
         }
-        $first = $predictions[0];
-        if (isset($first['bytesBase64Encoded'])) {
-            return $first['bytesBase64Encoded'];
-        }
-        if (isset($first['image']['bytesBase64Encoded'])) {
-            return $first['image']['bytesBase64Encoded'];
-        }
-        if (isset($first['image']['imageBytes'])) {
-            return $first['image']['imageBytes'];
-        }
+        Log::warning('ImagenService: réponse Vertex sans image', [
+            'finishReason' => $data['candidates'][0]['finishReason'] ?? null,
+        ]);
+
         return null;
     }
 
@@ -104,18 +81,19 @@ class ImagenService
     protected function storeImage(string $base64, string $subDir): string
     {
         $disk = Storage::disk('public');
-        $filename = uniqid('img_', true) . '.png';
+        $filename = uniqid('img_', true).'.png';
         $path = "{$subDir}/{$filename}";
         $decoded = base64_decode($base64, true);
         if ($decoded === false) {
             throw new \InvalidArgumentException('Invalid base64 image data');
         }
         $disk->put($path, $decoded);
+
         return $path;
     }
 
     public function isAvailable(): bool
     {
-        return !empty($this->apiKey);
+        return $this->vertex->isEnabled();
     }
 }
