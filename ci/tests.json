@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "suites": {
+    "phpunit": {
+      "description": "Suite PHPUnit complète (phpunit.yml) sur SQLite ; image locale ci-tests-local/php:8.3 de ci-k3s (PHP 8.3 comme GitHub, gd pour simple-qrcode, Composer 2.8)",
+      "image": "ci-tests-local/php:8.3",
+      "preparation": "composer install --no-interaction --prefer-dist --optimize-autoloader",
+      "commande": "mkdir -p database && touch database/testing.sqlite && php -d memory_limit=1G vendor/bin/phpunit",
+      "caches": ["composer"],
+      "memoire_go": 4,
+      "delai_min": 30
+    }
+  }
+}
