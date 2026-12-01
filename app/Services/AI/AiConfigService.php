@@ -12,7 +12,7 @@ class AiConfigService
     public function getTextModels(): array
     {
         return config('services.gemini.text_models', [
-            config('services.gemini.model', 'gemini-3.8-flash'),
+            config('services.gemini.model', 'gemini-4-hydrogen'),
         ]);
     }
 
@@ -34,7 +34,7 @@ class AiConfigService
     {
         $models = $this->getTextModels();
 
-        return $models[0] ?? config('services.gemini.model', 'gemini-3.8-flash');
+        return $models[0] ?? config('services.gemini.model', 'gemini-4-hydrogen');
     }
 
     /**

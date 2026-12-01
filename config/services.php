@@ -74,9 +74,9 @@ return [
 
     'gemini' => [
         // gemini-2.5-flash et Imagen ne sont pas servis sur Vertex AI « eu » : modèles du catalogue UE.
-        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
+        'model' => env('GEMINI_MODEL', 'gemini-4-hydrogen'),
         'text_models' => [
-            env('GEMINI_MODEL', 'gemini-3.8-flash'),
+            env('GEMINI_MODEL', 'gemini-4-hydrogen'),
         ],
         'image_models' => [
             env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),

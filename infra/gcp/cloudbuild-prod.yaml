@@ -84,7 +84,7 @@ steps:
           "GOOGLE_CALENDAR_CLIENT_ID: \"81947935268-qqk9p60v8mm6p8rd3prif96ffhvc3fm0.apps.googleusercontent.com\"" \
           "GOOGLE_CALENDAR_REDIRECT_URI: \"${_API_PUBLIC_URL}/api/google-calendar/callback\"" \
           "GOOGLE_CALENDAR_APPLICATION_NAME: BOOKYOURCOACH" \
-          "GEMINI_MODEL: gemini-3.8-flash" \
+          "GEMINI_MODEL: gemini-4-hydrogen" \
           "GEMINI_IMAGE_MODEL: gemini-3.1-flash-image" \
           "GOOGLE_CLOUD_PROJECT: $PROJECT_ID" \
           "VERTEX_LOCATION: eu" \

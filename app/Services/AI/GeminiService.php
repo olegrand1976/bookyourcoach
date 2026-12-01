@@ -13,7 +13,7 @@ class GeminiService
     public function __construct(?VertexAiClient $vertex = null)
     {
         $this->vertex = $vertex ?? app(VertexAiClient::class);
-        $this->model = (string) config('services.gemini.model', 'gemini-3.8-flash');
+        $this->model = (string) config('services.gemini.model', 'gemini-4-hydrogen');
     }
 
     /**
