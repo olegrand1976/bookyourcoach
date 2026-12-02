@@ -35,9 +35,15 @@ Phase ultérieure : Neo4j Aura Free ou VM dédiée — activer `NEO4J_ENABLED=tr
 
 ```bash
 ./infra/gcp/predeploy.sh
-# Déploiement courant : push sur main → .github/workflows/deploy-production-security.yml
-# (build, déploiement, puis job Cloud Run bookyourcoach-migrate).
-gcloud builds submit --config=infra/gcp/cloudbuild-prod.yaml  # amorçage manuel prod activibe.be
+# Déploiement courant (sans GitHub Actions, même base que credits-management, décision du 02/12/2026) :
+#   - CI : chaîne locale (ci-k3s/chaine-locale, Z620) → scripts/direct/ci.sh <sha>, statut « direct-ci » ;
+#   - prod : push sur main → déclencheur Cloud Build bookyourcoach-prod-main (europe-west1), qui ATTEND
+#     une approbation, puis build, déploiement API + web, migrations (job bookyourcoach-migrate),
+#     image des jobs bookyourcoach-cron-*, contrôle de santé.
+./infra/gcp/setup-cloudbuild-trigger.sh        # une fois (connexion GitHub + déclencheur)
+gcloud builds list --region=europe-west1 --filter='status=PENDING'   # build en attente après un push
+gcloud builds approve <BUILD_ID> --region=europe-west1               # feu vert prod
+gcloud builds submit --config=infra/gcp/cloudbuild-prod.yaml  # déploiement manuel depuis la copie locale
 ./infra/gcp/setup-prod-custom-domain.sh
 ./infra/gcp/print-ovh-dns-prod.sh
 ```
