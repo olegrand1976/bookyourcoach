@@ -280,14 +280,32 @@
           </div>
         </div>
         
-        <div class="mt-6 flex justify-end">
-          <button @click="closeModal" 
+        <div class="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <button @click="closeModal"
             class="min-h-[44px] px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 transition-colors">
             Fermer
+          </button>
+          <button
+            v-if="canStudentCancelLesson(selectedEvent)"
+            data-testid="calendar-cancel-lesson"
+            @click="openCancelModal"
+            class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Annuler ce cours
           </button>
         </div>
       </div>
     </div>
+
+    <CancelLessonModal
+      v-if="lessonToCancel"
+      :lesson="lessonToCancel"
+      @close="lessonToCancel = null"
+      @success="handleCancelSuccess"
+    />
   </div>
 </template>
 
@@ -304,6 +322,7 @@ import {
   monthRangeYmd,
   useClubClosureCalendar,
 } from '~/composables/useClubClosureCalendar'
+import { canStudentCancelLesson, resolveCancellingStudentId } from '~/composables/useStudentLessonCancel'
 
 const props = defineProps({
   studentId: {
@@ -529,6 +548,26 @@ const closeModal = () => {
   selectedEvent.value = null
 }
 
+// Annulation depuis le planning (même fenêtre et même API que le tableau de bord)
+const lessonToCancel = ref(null)
+
+const openCancelModal = () => {
+  const event = selectedEvent.value
+  if (!event) return
+  lessonToCancel.value = {
+    ...event,
+    start_time: event.start,
+    end_time: event.end,
+    student_id: resolveCancellingStudentId(event),
+  }
+  selectedEvent.value = null
+}
+
+const handleCancelSuccess = () => {
+  lessonToCancel.value = null
+  loadCalendarEvents()
+}
+
 // Fonctions pour la vue semaine
 const getEventsForHourAndDay = (hour, dayName) => {
   const dayIndex = weekDays.indexOf(dayName)
@@ -643,6 +682,8 @@ const loadCalendarEvents = async () => {
           description: lesson.notes,
           notes: lesson.notes,
           course_type: lesson.course_type || lesson.courseType,
+          student_id: lesson.student_id,
+          household_student_ids: lesson.household_student_ids || [],
           type: 'lesson',
           cancellation_certificate_status: lesson.cancellation_certificate_status,
           cancellation_count_in_subscription: lesson.cancellation_count_in_subscription,
