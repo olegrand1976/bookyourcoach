@@ -1,8 +1,10 @@
 name: 🚀 Déploiement GCP Cloud Run
 
 on:
-  push:
-    branches: [main]
+  # Désactivé le 02/12/2026 : la prod se déploie par Cloud Build (déclencheur sur main avec approbation,
+  # infra/gcp/setup-cloudbuild-trigger.sh). Ne pas réactiver : double déploiement.
+  # push:
+  #   branches: [main]
   workflow_dispatch:
     inputs:
       skip_build:

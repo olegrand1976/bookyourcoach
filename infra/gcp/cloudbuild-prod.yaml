@@ -10,6 +10,7 @@ substitutions:
   _WEB_SERVICE: bookyourcoach-web-prod
   _API_PUBLIC_URL: https://activibe.be
   _WEB_PUBLIC_URL: https://activibe.be
+  _MIGRATE_JOB: bookyourcoach-migrate
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -123,6 +124,78 @@ steps:
           --member=allUsers --role=roles/run.invoker --quiet 2>/dev/null || true
         gcloud run services describe ${_WEB_SERVICE} --region="${_RUN_REGION}" --format='value(status.url)'
     waitFor: ["build-web", "deploy-api"]
+
+  # Migrations : job Cloud Run bookyourcoach-migrate sur l'image API qui vient d'être déployée.
+  - id: migrate
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        IMAGE="${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/api:$BUILD_ID"
+        ENV_FILE="/tmp/byc-migrate-env.yaml"
+        printf '%s\n' \
+          "APP_ENV: production" \
+          "APP_DEBUG: \"false\"" \
+          "DB_CONNECTION: mysql" \
+          "DB_SOCKET: \"/cloudsql/${_CLOUDSQL_INSTANCE}\"" \
+          "DB_DATABASE: bookyourcoach_prod" \
+          "DB_USERNAME: byc_app" \
+          "LOG_CHANNEL: stderr" \
+          > "$$ENV_FILE"
+        flags=(
+          --image="$$IMAGE"
+          --region="${_RUN_REGION}" --project="$PROJECT_ID"
+          --command=php --args="artisan,migrate,--force"
+          --service-account="${_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com"
+          --vpc-connector="projects/$PROJECT_ID/locations/${_RUN_REGION}/connectors/${_VPC_CONNECTOR}"
+          --vpc-egress=private-ranges-only
+          --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}"
+          --env-vars-file="$$ENV_FILE"
+          --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest"
+          --quiet
+        )
+        if gcloud run jobs describe ${_MIGRATE_JOB} --region="${_RUN_REGION}" --project="$PROJECT_ID" >/dev/null 2>&1; then
+          gcloud run jobs update ${_MIGRATE_JOB} "$${flags[@]}"
+        else
+          gcloud run jobs create ${_MIGRATE_JOB} "$${flags[@]}"
+        fi
+        gcloud run jobs execute ${_MIGRATE_JOB} --region="${_RUN_REGION}" --project="$PROJECT_ID" --wait --quiet
+    waitFor: ["deploy-web"]
+
+  # Tâches planifiées : les jobs bookyourcoach-cron-* (infra/gcp/setup-scheduler-jobs.sh) suivent l'image API.
+  - id: cron-jobs-image
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        IMAGE="${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/api:$BUILD_ID"
+        for job in $$(gcloud run jobs list --region="${_RUN_REGION}" --project="$PROJECT_ID" \
+            --filter="metadata.name~^bookyourcoach-cron-" --format="value(metadata.name)"); do
+          gcloud run jobs update "$$job" --image="$$IMAGE" --region="${_RUN_REGION}" --project="$PROJECT_ID" --quiet
+        done
+    waitFor: ["migrate"]
+
+  # Contrôles après déploiement : santé API (bloquant), routes admin protégées, front.
+  - id: health-check
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -uo pipefail
+        code() { curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$$@" || echo 000; }
+        api=$$(code "${_API_PUBLIC_URL}/api/health")
+        admin=$$(code -H "Authorization: Bearer invalid" "${_API_PUBLIC_URL}/api/admin/dashboard")
+        web=$$(code "${_WEB_PUBLIC_URL}/")
+        echo "API /api/health=$$api · admin sans jeton=$$admin · front=$$web"
+        [ "$$admin" = "401" ] || echo "⚠️ routes admin : HTTP $$admin (401 attendu)"
+        [ "$$web" = "200" ] || echo "⚠️ front : HTTP $$web"
+        [ "$$api" = "200" ] || { echo "❌ API en échec"; exit 1; }
+    waitFor: ["migrate"]
 
   - id: ensure-warm
     name: gcr.io/google.com/cloudsdktool/cloud-sdk
