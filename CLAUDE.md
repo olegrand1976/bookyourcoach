@@ -88,3 +88,23 @@ Pinia (`frontend/stores/auth.ts`, `studentScope.ts`), pages par rôle sous `fron
 - Diff minimal, pas de répétition du contexte.
 - Erreur terminal : 1 retry max, puis stopper.
 - Docs : [docs/INDEX.md](docs/INDEX.md). Les règles `.cursor/rules/*.mdc` font foi sur leurs domaines.
+
+## Questions : toujours par le portail LL-IT
+
+Règle verrouillée (CephaloMesh `regles-exploitation`, clé `questions-portail`, décision d'Olivier du 2026-12-07) : toute
+question qui attend une décision ou une action d'une personne (métier, technique, ou action à faire : sudo, jeton,
+fusion refusée…) passe par le portail des questions. **Jamais** dans la passation (refusé), une issue, un mail, le texte
+libre d'une PR ou une spec seule.
+
+- **Session sur l'i3** : `question poser --projet bookyourcoach --type metier|technique --titre "…" --option "libellé|conséquence"
+  --option "…" [--recommande a] [--bloque "…"] [--suite-de Qn] < contexte.txt`.
+- **ThinkPad ou Z620** : `passation question poser --json < question.json` (mêmes champs, en JSON ; relais vers l'i3).
+- **Dépôt public : jamais de question sur GitHub** (PR, issue, commentaire). Le collecteur de l'i3 ignore ce dépôt.
+  Une session cloud (claude.ai/code) ou une machine sans accès à l'i3 écrit la question, au format JSON de
+  `passation question poser`, dans sa réponse à la personne présente. Celle-ci la pose au portail depuis le ThinkPad.
+  En attendant, la session continue sur ce qui ne dépend pas de la question.
+- 2 à 4 options, une recommandation si possible, aucune donnée de client (nom, IBAN, registre national…) dans la question.
+  Pas de destinataire à choisir : le portail attribue (métier → contact client du projet, sinon Olivier ; technique →
+  Olivier).
+- Une spec ou PROGRESS peut citer la question (`Qn`), jamais la porter seule. En attendant la réponse, continuer sur ce
+  qui n'en dépend pas, sans deviner.
