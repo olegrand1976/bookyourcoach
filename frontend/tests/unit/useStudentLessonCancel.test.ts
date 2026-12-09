@@ -16,6 +16,10 @@ describe('canStudentCancelLesson — bouton « Annuler ce cours » du planning',
     expect(canStudentCancelLesson(lesson({ status: 'pending' }), now)).toBe(true)
   })
 
+  it('la propose pour un événement du planning, dont la date s’appelle `start` (bouton absent depuis le 02/12)', () => {
+    expect(canStudentCancelLesson({ type: 'lesson', status: 'confirmed', start: '2026-12-05T10:40:00+01:00' }, now)).toBe(true)
+  })
+
   it('ne la propose pas pour un cours annulé, terminé, passé ou un jour de fermeture', () => {
     expect(canStudentCancelLesson(lesson({ status: 'cancelled' }), now)).toBe(false)
     expect(canStudentCancelLesson(lesson({ status: 'completed' }), now)).toBe(false)

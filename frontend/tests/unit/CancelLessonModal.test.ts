@@ -43,7 +43,7 @@ describe('CancelLessonModal — délai réel du club et message clair', () => {
     const w = mountWithApi({ get, put, post: vi.fn() })
     await flushPromises()
 
-    expect(get).toHaveBeenCalledWith('/student/bookings/42/cancellation-policy', { params: { active_student_id: 125 } })
+    expect(get).toHaveBeenCalledWith('/student/bookings/42/cancellation-policy', expect.objectContaining({ params: { active_student_id: 125 } }))
     expect(w.text()).toContain('moins de 24 h')
     const select = w.find('select')
     expect(select.exists()).toBe(true)
@@ -55,7 +55,37 @@ describe('CancelLessonModal — délai réel du club et message clair', () => {
       cancellation_reason: 'other',
       active_student_id: 125,
     }))
+  })
+
+  it('confirme l’annulation dans la fenêtre, puis recharge la liste à la fermeture', async () => {
+    const get = vi.fn().mockResolvedValue(policy({ is_late: false, cancellation_deadline_hours: 8 }))
+    const put = vi.fn().mockResolvedValue({ data: { success: true, message: 'Réservation annulée avec succès.' } })
+    const w = mountWithApi({ get, put, post: vi.fn() })
+    await flushPromises()
+
+    await w.find('[data-testid="cancel-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(w.find('[data-testid="cancel-done"]').text()).toContain('Réservation annulée')
+    expect(w.find('[data-testid="cancel-confirm"]').exists()).toBe(false)
+    expect(w.emitted('success')).toBeFalsy()
+
+    await w.findAll('button').find((b) => b.text() === 'Fermer')!.trigger('click')
     expect(w.emitted('success')).toBeTruthy()
+    expect(w.emitted('close')).toBeTruthy()
+  })
+
+  it('ne bloque pas la confirmation pendant la lecture des conditions (réseau lent)', async () => {
+    const get = vi.fn(() => new Promise(() => {}))
+    const put = vi.fn().mockResolvedValue({ data: { success: true, message: 'ok' } })
+    const w = mountWithApi({ get, put, post: vi.fn() }, { lesson: lesson({ start_time: inHours(30) }) })
+    await flushPromises()
+
+    const confirm = w.find('[data-testid="cancel-confirm"]')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(put).toHaveBeenCalled()
   })
 
   it('ne demande pas de raison quand le délai du club est court (4 h) et le cours dans 6 h', async () => {

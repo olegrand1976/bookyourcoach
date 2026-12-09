@@ -1,9 +1,9 @@
 <template>
-  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" @click.self="$emit('close')">
+  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" @click.self="closeModal">
     <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-semibold text-gray-900">Annuler le cours</h3>
-        <button @click="$emit('close')" class="text-gray-400 hover:text-gray-600">
+        <button @click="closeModal" class="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-400 hover:text-gray-600" aria-label="Fermer">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -32,6 +32,12 @@
         </div>
       </div>
 
+      <!-- Annulation enregistrée : confirmation visible avant de fermer (sur téléphone, la liste est hors de vue) -->
+      <div v-if="doneMessage" class="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-800" role="status" data-testid="cancel-done">
+        {{ doneMessage }}
+      </div>
+
+      <template v-else>
       <div v-if="loadingPolicy" class="mb-4 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600" data-testid="cancel-policy-loading">
         Vérification des conditions d'annulation…
       </div>
@@ -94,21 +100,25 @@
         <p class="mt-1 text-xs text-gray-500">Envoyé au club et à l'enseignant.</p>
       </div>
 
+      </template>
+
       <div v-if="errorMessage" class="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800" role="alert" data-testid="cancel-error">
         {{ errorMessage }}
       </div>
 
-      <div class="flex justify-end space-x-3">
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button
-          @click="$emit('close')"
-          class="px-4 py-2 text-sm text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 transition-colors"
+          @click="closeModal"
+          class="min-h-[44px] px-4 py-2 text-sm text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 transition-colors"
         >
           Fermer
         </button>
         <button
+          v-if="!doneMessage"
+          data-testid="cancel-confirm"
           @click="confirmCancel"
-          :disabled="!canSubmit || processing || loadingPolicy || !!refusalMessage"
-          class="px-4 py-2 text-sm text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
+          :disabled="!canSubmit || processing || !!refusalMessage"
+          class="min-h-[44px] px-4 py-2 text-sm text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           <svg v-if="processing" class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -174,7 +184,16 @@ const isLateCancel = computed(() => {
   return isLateCancellation(hoursUntilStart.value, deadlineHours.value)
 })
 
-const showLateFields = computed(() => !loadingPolicy.value && !refusalMessage.value && isLateCancel.value)
+// Estimation locale tant que les conditions du serveur ne sont pas arrivées : jamais de bouton bloqué en attente.
+const showLateFields = computed(() => !refusalMessage.value && isLateCancel.value)
+
+const doneMessage = ref('')
+
+function closeModal() {
+  // La liste n'est rechargée qu'à la fermeture, après que l'élève a vu la confirmation.
+  if (doneMessage.value) emit('success', doneMessage.value)
+  emit('close')
+}
 
 const canSubmit = computed(() => {
   if (isLateCancel.value) {
@@ -189,7 +208,7 @@ async function loadPolicy() {
   try {
     const initialStudentId = resolveCancellingStudentId(props.lesson)
     const params = initialStudentId ? { active_student_id: initialStudentId } : {}
-    const response = await $api.get(`/student/bookings/${props.lesson.id}/cancellation-policy`, { params })
+    const response = await $api.get(`/student/bookings/${props.lesson.id}/cancellation-policy`, { params, timeout: 8000 })
     if (response.data?.success) {
       policy.value = response.data.data
     }
@@ -260,8 +279,7 @@ const confirmCancel = async () => {
     }
 
     if (response.data?.success) {
-      emit('success', response.data?.message)
-      emit('close')
+      doneMessage.value = response.data?.message || 'Le cours est annulé.'
     } else {
       errorMessage.value = response.data?.message || 'L\'annulation a été refusée. Contactez le club.'
     }

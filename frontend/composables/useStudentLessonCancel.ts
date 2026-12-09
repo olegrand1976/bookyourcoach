@@ -7,16 +7,19 @@
 type CancellableLesson = {
   status?: string | null
   start_time?: string | null
+  /** Événement du planning (StudentCalendar) : la date de début y s'appelle `start`. */
+  start?: string | null
   is_on_closure_day?: boolean | null
   type?: string | null
 }
 
 export function canStudentCancelLesson(lesson: CancellableLesson | null | undefined, now: Date = new Date()): boolean {
-  if (!lesson || !lesson.start_time) return false
+  const startTime = lesson?.start_time ?? lesson?.start
+  if (!lesson || !startTime) return false
   if (lesson.type && lesson.type !== 'lesson') return false
   if (!['confirmed', 'pending'].includes(String(lesson.status))) return false
   if (lesson.is_on_closure_day) return false
-  const start = new Date(lesson.start_time)
+  const start = new Date(startTime)
   return !Number.isNaN(start.getTime()) && start > now
 }
 
