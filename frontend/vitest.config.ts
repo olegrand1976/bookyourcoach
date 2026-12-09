@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       '~': resolve(__dirname, '.'),
       '~/': resolve(__dirname, '.'),
+      '@': resolve(__dirname, '.'),
       '#app': resolve(__dirname, '.vitest-mocks/app.ts'),
       '#imports': resolve(__dirname, '.')
     }

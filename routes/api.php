@@ -407,6 +407,10 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
         Route::get('/reports/{year}/{month}/lines', [App\Http\Controllers\Api\ClubPayrollController::class, 'getReportLines']);
         Route::get('/reports/{year}/{month}', [App\Http\Controllers\Api\ClubPayrollController::class, 'getReportDetails']);
         Route::post('/reports/{year}/{month}/reload', [App\Http\Controllers\Api\ClubPayrollController::class, 'reloadReport']);
+        // Mois validé (Q378 = b) : instantané figé, comparaison au calcul du jour, dévalidation motivée
+        Route::post('/reports/{year}/{month}/validate', [App\Http\Controllers\Api\ClubPayrollController::class, 'validateMonth'])->middleware('throttle:club-payroll-validation');
+        Route::post('/reports/{year}/{month}/unvalidate', [App\Http\Controllers\Api\ClubPayrollController::class, 'unvalidateMonth'])->middleware('throttle:club-payroll-validation');
+        Route::get('/reports/{year}/{month}/comparison', [App\Http\Controllers\Api\ClubPayrollController::class, 'compareMonth']);
         Route::get('/reports/{year}/{month}/teachers/{teacherId}/payments', [App\Http\Controllers\Api\ClubPayrollController::class, 'getTeacherPaymentsDetails']);
         Route::put('/reports/{year}/{month}/teachers/{teacherId}/payments', [App\Http\Controllers\Api\ClubPayrollController::class, 'updatePayments']);
         Route::get('/export/{year}/{month}/csv', [App\Http\Controllers\Api\ClubPayrollController::class, 'exportCsv']);

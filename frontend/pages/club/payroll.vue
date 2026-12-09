@@ -72,7 +72,15 @@
                   class="cursor-pointer">
                 <td class="px-6 py-4 whitespace-nowrap">
                   <div class="text-sm font-medium text-gray-900">{{ report.month_name }} {{ report.year }}</div>
-                  <div v-if="report.generated_at" class="text-xs text-gray-500">
+                  <div
+                    v-if="report.validation"
+                    class="text-xs font-medium text-emerald-700"
+                    data-testid="payroll-report-validated"
+                    :title="payrollValidationBadge(report.validation) || ''"
+                  >
+                    ✓ Validé le {{ formatPayrollDateTime(report.validation.validated_at) }}
+                  </div>
+                  <div v-else-if="report.generated_at" class="text-xs text-gray-500">
                     Généré le {{ formatDate(report.generated_at) }}
                   </div>
                   <div
@@ -119,9 +127,9 @@
                     </button>
                     <button
                       @click.stop="reloadReportForPeriod(report.year, report.month)"
-                      :disabled="reloading && reloadingYear === report.year && reloadingMonth === report.month"
+                      :disabled="!!report.validation || (reloading && reloadingYear === report.year && reloadingMonth === report.month)"
                       class="text-orange-600 hover:text-orange-900 disabled:opacity-50 disabled:cursor-not-allowed"
-                      title="Réinitialiser le rapport de cette période"
+                      :title="report.validation ? 'Mois validé : dévalidez-le avant de le réinitialiser' : 'Réinitialiser le rapport de cette période'"
                     >
                       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -161,6 +169,115 @@
               </p>
             </div>
           </div>
+        </div>
+
+        <!-- Validation du mois (Q378) : instantané figé, écart avec le calcul du jour, historique -->
+        <div
+          v-if="selectedReportDetails"
+          class="bg-white rounded-lg shadow p-4 border-l-4"
+          :class="selectedValidation ? 'border-emerald-500' : 'border-gray-300'"
+          data-testid="payroll-validation-panel"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <template v-if="selectedValidation">
+                <p class="text-sm font-semibold text-emerald-800" data-testid="payroll-validation-badge">
+                  ✓ {{ payrollValidationBadge(selectedValidation) }}
+                </p>
+                <p class="text-xs text-gray-600 mt-1">
+                  Montants figés à la validation : un tarif, un cours ou un abonnement modifié ensuite ne change pas ce mois.
+                  Règles de calcul du {{ selectedValidation.calculation_version }}.
+                </p>
+              </template>
+              <p v-else-if="selectedValidatable" class="text-sm text-gray-700">
+                Mois non validé : les montants sont recalculés à chaque affichage. Validez-le une fois payé pour les figer.
+              </p>
+              <p v-else class="text-sm text-gray-700">
+                Mois en cours : montants provisoires. Il pourra être validé une fois terminé.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <template v-if="selectedValidation">
+                <button
+                  type="button"
+                  class="px-3 py-2 text-sm rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                  :disabled="comparisonLoading"
+                  data-testid="payroll-compare"
+                  @click="loadComparison"
+                >
+                  {{ comparisonLoading ? 'Comparaison…' : 'Comparer au calcul actuel' }}
+                </button>
+                <button
+                  type="button"
+                  class="px-3 py-2 text-sm rounded-lg border border-red-300 text-red-700 hover:bg-red-50"
+                  data-testid="payroll-unvalidate"
+                  @click="openPayrollConfirm('unvalidate')"
+                >
+                  Dévalider
+                </button>
+              </template>
+              <button
+                v-else-if="selectedValidatable"
+                type="button"
+                class="px-3 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                data-testid="payroll-validate"
+                @click="openPayrollConfirm('validate')"
+              >
+                Valider le mois
+              </button>
+            </div>
+          </div>
+
+          <div v-if="comparison" class="mt-4 border-t pt-4" data-testid="payroll-comparison">
+            <p class="text-sm font-medium" :class="comparison.has_differences ? 'text-amber-800' : 'text-gray-700'">
+              {{ payrollComparisonSummary(comparison) }}
+            </p>
+            <p
+              v-if="comparison.calculation_version_validee !== comparison.calculation_version_actuelle"
+              class="text-xs text-gray-500 mt-1"
+            >
+              Règles de calcul : {{ comparison.calculation_version_validee }} à la validation, {{ comparison.calculation_version_actuelle }} aujourd'hui.
+            </p>
+            <div class="overflow-x-auto mt-3">
+              <table class="min-w-full divide-y divide-gray-200 text-sm">
+                <thead class="bg-gray-50">
+                  <tr>
+                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Enseignant</th>
+                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Validé</th>
+                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Calcul du jour</th>
+                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Écart</th>
+                    <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Cours (min)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                  <tr v-for="row in comparison.teachers" :key="row.enseignant_id">
+                    <td class="px-3 py-2 text-gray-900">{{ row.nom_enseignant }}</td>
+                    <td class="px-3 py-2 text-right tabular-nums">{{ formatCurrency(row.total_valide) }}</td>
+                    <td class="px-3 py-2 text-right tabular-nums">{{ formatCurrency(row.total_actuel) }}</td>
+                    <td
+                      class="px-3 py-2 text-right tabular-nums font-semibold"
+                      :class="row.ecart > 0 ? 'text-amber-700' : row.ecart < 0 ? 'text-red-700' : 'text-gray-500'"
+                    >
+                      {{ formatSignedEuro(row.ecart) }}
+                    </td>
+                    <td class="px-3 py-2 text-right tabular-nums text-gray-700">
+                      {{ row.minutes_cours_valide }}
+                      <template v-if="row.minutes_cours_actuel !== row.minutes_cours_valide"> → {{ row.minutes_cours_actuel }}</template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <details v-if="selectedValidationHistory.length" class="mt-4 border-t pt-3 text-sm text-gray-700">
+            <summary class="cursor-pointer font-medium">
+              Validations retirées ({{ selectedValidationHistory.length }})
+            </summary>
+            <ul class="mt-2 space-y-1 text-xs text-gray-600">
+              <li v-for="item in selectedValidationHistory" :key="item.id">{{ payrollRevocationLine(item) }}</li>
+            </ul>
+          </details>
         </div>
 
         <!-- Abonnements comptés dans la paie d'aucun enseignant (signalés, jamais attribués automatiquement) -->
@@ -550,6 +667,19 @@
       @reload="handlePaymentsReload"
     />
 
+    <PayrollMonthConfirmModal
+      :show="payrollConfirm !== null"
+      :title="payrollConfirm?.action === 'unvalidate' ? 'Dévalider le mois' : 'Valider le mois'"
+      :period-label="selectedPeriodLabel"
+      :message="payrollConfirm?.action === 'unvalidate' ? unvalidateMessage : validateMessage"
+      :confirm-label="payrollConfirm?.action === 'unvalidate' ? 'Dévalider' : 'Valider'"
+      :require-reason="payrollConfirm?.action === 'unvalidate'"
+      :submitting="payrollConfirmSaving"
+      :error-message="payrollConfirm?.error ?? ''"
+      @confirm="onPayrollConfirm"
+      @cancel="payrollConfirm = null"
+    />
+
     <!-- Generate Modal -->
     <div v-if="showGenerateModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" @click.self="showGenerateModal = false">
       <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
@@ -596,6 +726,7 @@
 <script setup lang="ts">
 import { useToast } from '@/composables/useToast'
 import EditPaymentsModal from '@/components/payroll/EditPaymentsModal.vue'
+import PayrollMonthConfirmModal from '@/components/payroll/PayrollMonthConfirmModal.vue'
 import {
   filterReportsNotInFuture,
   isPayrollPeriodInFuture,
@@ -608,6 +739,15 @@ import {
   unassignedSubscriptionLink,
   formatYmdFr,
   type UnassignedSubscriptionPayment,
+  isPayrollPeriodValidatable,
+  payrollValidationBadge,
+  payrollRevocationLine,
+  payrollComparisonSummary,
+  formatPayrollDateTime,
+  formatSignedEuro,
+  buildPayrollConfirmationPayload,
+  type PayrollConfirmation,
+  type PayrollValidation,
 } from '@/utils/payrollPeriod'
 
 console.log('📊 [PAYROLL] Page chargée')
@@ -632,6 +772,31 @@ const selectedReportDetails = ref<any>(null)
 const selectedUnassignedSubscriptions = computed(
   (): UnassignedSubscriptionPayment[] => selectedReportDetails.value?.unassigned_subscriptions ?? []
 )
+/** Validation du mois affiché (instantané figé), null si le mois est calculé avec les données du jour. */
+const selectedValidation = computed(
+  (): PayrollValidation | null => selectedReportDetails.value?.validation ?? null
+)
+const selectedValidatable = computed((): boolean => {
+  const details = selectedReportDetails.value
+  if (!details || !selectedReport.value) return false
+  return typeof details.validatable === 'boolean'
+    ? details.validatable
+    : isPayrollPeriodValidatable(selectedReport.value.year, selectedReport.value.month)
+})
+const selectedValidationHistory = computed(
+  (): PayrollValidation[] => selectedReportDetails.value?.validation_history ?? []
+)
+const selectedPeriodLabel = computed(() =>
+  selectedReport.value ? `${selectedReport.value.month_name} ${selectedReport.value.year}` : ''
+)
+const validateMessage =
+  "Les montants de ce mois seront figés tels qu'affichés : un tarif, un cours ou un abonnement modifié ensuite ne les changera plus. Les paiements du mois ne pourront plus être modifiés sans dévalider le mois."
+const unvalidateMessage =
+  "Le mois sera de nouveau recalculé avec les données du jour. La validation retirée reste dans l'historique, avec votre motif."
+const comparison = ref<any>(null)
+const comparisonLoading = ref(false)
+const payrollConfirm = ref<{ action: 'validate' | 'unvalidate'; error: string } | null>(null)
+const payrollConfirmSaving = ref(false)
 const showGenerateModal = ref(false)
 const generating = ref(false)
 const showEditModal = ref(false)
@@ -721,6 +886,7 @@ const loadReportDetails = async (year, month) => {
     if (data.report) {
       expandedPayrollTeacherId.value = null
       payrollLinesLoadedFor.value = null
+      comparison.value = null
       selectedReport.value = {
         year,
         month,
@@ -1136,6 +1302,53 @@ function openEditModal(teacherId: number, teacherName: string) {
     year: selectedReport.value.year,
     month: selectedReport.value.month
   })
+}
+
+function openPayrollConfirm(action: 'validate' | 'unvalidate') {
+  if (!selectedReport.value) return
+  payrollConfirm.value = { action, error: '' }
+}
+
+async function onPayrollConfirm(confirmation: PayrollConfirmation, reason: string | undefined) {
+  const pending = payrollConfirm.value
+  const sr = selectedReport.value
+  if (!pending || !sr) return
+  payrollConfirmSaving.value = true
+  try {
+    const payload = buildPayrollConfirmationPayload(
+      confirmation,
+      pending.action === 'unvalidate' ? (reason ?? '') : undefined
+    )
+    const response = await $api.post(`/club/payroll/reports/${sr.year}/${sr.month}/${pending.action}`, payload)
+    payrollConfirm.value = null
+    showSuccess(
+      response.data?.message || (pending.action === 'validate' ? 'Mois validé' : 'Mois dévalidé'),
+      'Succès'
+    )
+    await loadReports()
+    await loadReportDetails(sr.year, sr.month)
+  } catch (err: any) {
+    const data = err.response?.data
+    const firstError = data?.errors ? Object.values(data.errors).flat()[0] : null
+    pending.error = String(firstError || data?.message || err.message || 'Erreur')
+    payrollConfirm.value = { ...pending }
+  } finally {
+    payrollConfirmSaving.value = false
+  }
+}
+
+async function loadComparison() {
+  const sr = selectedReport.value
+  if (!sr) return
+  comparisonLoading.value = true
+  try {
+    const response = await $api.get(`/club/payroll/reports/${sr.year}/${sr.month}/comparison`)
+    comparison.value = response.data?.data ?? null
+  } catch (err: any) {
+    showError(err.response?.data?.message || err.message || 'Comparaison impossible', 'Erreur')
+  } finally {
+    comparisonLoading.value = false
+  }
 }
 
 async function handlePaymentsReload() {

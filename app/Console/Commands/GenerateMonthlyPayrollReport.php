@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\ClubPayrollSnapshotService;
 use App\Services\CommissionCalculationService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -14,7 +15,8 @@ use Illuminate\Console\Command;
  *
  * Usage:
  *   php artisan payroll:generate --month=11 --year=2025
- *   php artisan payroll:generate --month=11 --year=2025 --club=12   (même périmètre que l'écran paie du club)
+ *   php artisan payroll:generate --month=11 --year=2025 --club=12   (même périmètre que l'écran paie du club ;
+ *                                                                  mois validé : instantané figé, --recalcul pour le calcul du jour)
  *   php artisan payroll:generate (utilise le mois/année courants, tous les clubs)
  */
 class GenerateMonthlyPayrollReport extends Command
@@ -28,6 +30,7 @@ class GenerateMonthlyPayrollReport extends Command
                             {--year= : Année (ex: 2025)}
                             {--month= : Mois (1-12)}
                             {--club= : Limiter au club (sinon tous les clubs, montants cumulés par enseignant)}
+                            {--recalcul : Avec --club, recalculer même un mois validé (sinon : instantané figé à la validation)}
                             {--output=json : Format de sortie (json|table|csv)}
                             {--file= : Chemin du fichier de sortie (optionnel)}';
 
@@ -46,8 +49,10 @@ class GenerateMonthlyPayrollReport extends Command
     /**
      * Create a new command instance.
      */
-    public function __construct(CommissionCalculationService $commissionService)
-    {
+    public function __construct(
+        CommissionCalculationService $commissionService,
+        private readonly ClubPayrollSnapshotService $snapshots,
+    ) {
         parent::__construct();
         $this->commissionService = $commissionService;
     }
@@ -80,8 +85,22 @@ class GenerateMonthlyPayrollReport extends Command
         $this->info("Génération du rapport de paie pour {$month}/{$year}...");
 
         try {
-            // Générer le rapport
-            $report = $this->commissionService->generatePayrollReport($year, $month, $clubId);
+            // Mois validé par le club : rapport figé à la validation (instantané), sauf --recalcul.
+            $snapshot = $clubId !== null && ! $this->option('recalcul')
+                ? $this->snapshots->current($clubId, $year, $month)
+                : null;
+
+            if ($snapshot) {
+                $this->warn(sprintf(
+                    'Mois validé le %s par %s (règles %s) : rapport figé, non recalculé (--recalcul pour le calcul du jour).',
+                    $snapshot->validated_at?->format('d/m/Y H:i'),
+                    $snapshot->validated_by_name ?? '—',
+                    $snapshot->calculation_version
+                ));
+                $report = $snapshot->payload['report'] ?? [];
+            } else {
+                $report = $this->commissionService->generatePayrollReport($year, $month, $clubId);
+            }
 
             if (empty($report)) {
                 $this->warn("Aucun cours ni abonnement payé trouvé pour la période {$month}/{$year}.");

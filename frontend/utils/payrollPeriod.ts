@@ -123,3 +123,107 @@ export function formatYmdFr(ymd: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd)
 }
+
+// ---------------------------------------------------------------------------
+// Mois validé (Q378 = b) : instantané figé à la validation, relu tel quel.
+// ---------------------------------------------------------------------------
+
+/** Seul un mois terminé est validable : le mois en cours est provisoire, les mois futurs refusés. */
+export function isPayrollPeriodValidatable(year: number, month: number, now: Date = new Date()): boolean {
+  if (isPayrollPeriodInFuture(year, month, now)) return false
+  return !(year === now.getFullYear() && month === now.getMonth() + 1)
+}
+
+export type PayrollValidation = {
+  id: number
+  year: number
+  month: number
+  status: 'validated' | 'revoked'
+  calculation_version?: string
+  total_a_payer?: number
+  validated_at?: string | null
+  validated_by_name?: string | null
+  revoked_at?: string | null
+  revoked_by_name?: string | null
+  revocation_reason?: string | null
+}
+
+/** « 2026-12-05T14:03:00+01:00 » → « 05/12/2026 à 14:03 » (heure de Bruxelles). */
+export function formatPayrollDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return String(iso)
+  const day = new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Europe/Brussels',
+  }).format(date)
+  const time = new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Brussels',
+  }).format(date)
+  return `${day} à ${time}`
+}
+
+/** Badge du mois validé : « Validé le 05/12/2026 à 14:03 par Prénom Nom », ou null. */
+export function payrollValidationBadge(validation: PayrollValidation | null | undefined): string | null {
+  if (!validation || validation.status !== 'validated') return null
+  const who = validation.validated_by_name ? ` par ${validation.validated_by_name}` : ''
+  return `Validé le ${formatPayrollDateTime(validation.validated_at)}${who}`
+}
+
+/** Ligne d'historique d'une validation retirée. */
+export function payrollRevocationLine(validation: PayrollValidation): string {
+  const who = validation.revoked_by_name ? ` par ${validation.revoked_by_name}` : ''
+  const total = formatEuro(Number(validation.total_a_payer ?? 0))
+  return `Validation du ${formatPayrollDateTime(validation.validated_at)} (total ${total}) retirée le ${formatPayrollDateTime(validation.revoked_at)}${who} : ${validation.revocation_reason ?? '—'}`
+}
+
+export type PayrollConfirmation =
+  | { method: 'password'; password: string }
+  | { method: 'totp'; code: string }
+
+/** Corps de la requête de validation / dévalidation (confirmation forte, motif pour dévalider). */
+export function buildPayrollConfirmationPayload(confirmation: PayrollConfirmation, reason?: string) {
+  const fields = confirmation.method === 'password'
+    ? { confirmation_method: 'password' as const, password: confirmation.password }
+    : { confirmation_method: 'totp' as const, code: confirmation.code.replace(/\s+/g, '') }
+  return reason === undefined ? fields : { ...fields, reason: reason.trim() }
+}
+
+export function formatEuro(amount: number): string {
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(amount)
+}
+
+/** Écart signé : « +20,00 € », « −5,50 € », « 0,00 € ». */
+export function formatSignedEuro(amount: number): string {
+  const n = Math.round((Number(amount) || 0) * 100) / 100
+  if (n === 0) return formatEuro(0)
+  return `${n > 0 ? '+' : '−'}${formatEuro(Math.abs(n))}`
+}
+
+export type PayrollComparison = {
+  total_valide: number
+  total_actuel: number
+  ecart_total: number
+  has_differences: boolean
+  calculation_version_validee?: string
+  calculation_version_actuelle?: string
+}
+
+/** Phrase de synthèse de la comparaison instantané / calcul du jour. */
+export function payrollComparisonSummary(comparison: PayrollComparison): string {
+  if (!comparison.has_differences) {
+    return 'Aucun écart : le calcul du jour donne les mêmes montants que le mois validé.'
+  }
+  const ecart = Math.round((Number(comparison.ecart_total) || 0) * 100) / 100
+  const totals = `${formatEuro(comparison.total_actuel)} au lieu de ${formatEuro(comparison.total_valide)}`
+  if (ecart === 0) {
+    return `Le total est inchangé (${formatEuro(comparison.total_valide)}), mais la répartition entre enseignants ou les heures diffèrent.`
+  }
+  return ecart > 0
+    ? `Le calcul du jour paierait ${formatEuro(ecart)} de plus (${totals}). Le mois validé n'est pas modifié.`
+    : `Le calcul du jour paierait ${formatEuro(-ecart)} de moins (${totals}). Le mois validé n'est pas modifié.`
+}
