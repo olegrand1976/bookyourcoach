@@ -38,7 +38,7 @@ class TeacherPrestationReportXlsx
 
     private const EURO = '#,##0.00 [$€-80C]';
 
-    private const HOURS = '[h]:mm';
+    private const HOURS = '[h]" h "mm';
 
     /**
      * @param  ?Carbon  $deadline  date avant laquelle signaler une erreur (choisie par le club), facultative

@@ -280,6 +280,15 @@
           </details>
         </div>
 
+        <!-- Rapports de prestations à contrôler : xlsx par enseignant, zip, envoi par e-mail -->
+        <PrestationReportsPanel
+          v-if="selectedReportDetails"
+          :year="selectedReport.year"
+          :month="selectedReport.month"
+          :period-label="selectedPeriodLabel"
+          :refresh-key="selectedValidation?.id ?? 'live'"
+        />
+
         <!-- Abonnements comptés dans la paie d'aucun enseignant (signalés, jamais attribués automatiquement) -->
         <div
           v-if="unassignedSubscriptionsWarning(selectedUnassignedSubscriptions.length)"
@@ -727,6 +736,7 @@
 import { useToast } from '@/composables/useToast'
 import EditPaymentsModal from '@/components/payroll/EditPaymentsModal.vue'
 import PayrollMonthConfirmModal from '@/components/payroll/PayrollMonthConfirmModal.vue'
+import PrestationReportsPanel from '@/components/payroll/PrestationReportsPanel.vue'
 import {
   filterReportsNotInFuture,
   isPayrollPeriodInFuture,
