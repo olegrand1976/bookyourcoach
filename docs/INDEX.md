@@ -26,7 +26,7 @@ Vue d’ensemble de la documentation du projet.
 - **Auth / CORS :** [AUTH_SOLUTION.md](AUTH_SOLUTION.md), [config CORS](../config/cors.php)
 - **Veille planning et génération des séries :** [VEILLE_PLANNING.md](VEILLE_PLANNING.md) — Règles de génération/prolongation, contrôle de la veille, remise en état (incident du 12/11/2026).
 - **Paie club :** [CONTROLE_PAIE_CLUB_2026-12-09.md](CONTROLE_PAIE_CLUB_2026-12-09.md) — Règles de calcul, anomalies corrigées, points ouverts, vérifications sur les données réelles, mois validé (instantané figé, Q378).
-- **Messagerie miroir (boîte e-mail commune du club, OVH en IMAP) :** [SPEC_MESSAGERIE_MIROIR.md](SPEC_MESSAGERIE_MIROIR.md) — Lots L1 (lecture) à L4, modèle de données, sécurité, RGPD, limites IMAP, planification.
+- **Messagerie miroir (boîte e-mail commune du club, OVH en IMAP) :** [SPEC_MESSAGERIE_MIROIR.md](SPEC_MESSAGERIE_MIROIR.md) — L1 (lecture), L2 (statut, attribution, élève/cours), L3 (envoi par la boîte), L4 (actions miroir), notifications des nouveaux e-mails ; Exchange (Email Pro) et Zimbra (MX Plan), modèle de données, sécurité, RGPD, limites IMAP, planification.
 - **Double authentification (club / admin) :** [TWO_FACTOR_AUTH.md](TWO_FACTOR_AUTH.md)
 - **Intégrations :** [Google Calendar](GOOGLE_CALENDAR_INTEGRATION.md), [calendrier étudiant](student-calendar-integration.md)
 - **Mobile :** [Démarrage élève](../mobile/DEMARRAGE-ELEVE.md), [Démarrage enseignant](../mobile/DEMARRAGE-ENSEIGNANT.md), [Fonctionnalités élève](../mobile/FONCTIONNALITES-ELEVE.md), [Fonctionnalités enseignant](../mobile/FONCTIONNALITES-ENSEIGNANT.md)

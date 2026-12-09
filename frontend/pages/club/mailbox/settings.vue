@@ -1,6 +1,7 @@
 <template>
   <!--
-    Réglages de la boîte e-mail commune du club (messagerie miroir, lot 1, docs/SPEC_MESSAGERIE_MIROIR.md).
+    Réglages de la boîte e-mail commune du club (messagerie miroir, docs/SPEC_MESSAGERIE_MIROIR.md).
+    Signature du club (lot 3) et notifications personnelles des nouveaux e-mails : sans confirmation forte.
     Connexion : la connexion est testée avant d'être enregistrée ; le mot de passe de la boîte est chiffré
     et n'est jamais réaffiché. Connecter et déconnecter demandent le mot de passe du compte ou un code 2FA.
     Déconnecter efface la copie des e-mails dans activibe (pas dans la boîte).
@@ -9,7 +10,7 @@
     <NuxtLink to="/club/mailbox" class="text-sm text-blue-600 hover:text-blue-800">← Boîte e-mail</NuxtLink>
     <h1 class="text-2xl font-bold text-gray-900 mt-1">Réglages de la boîte e-mail</h1>
     <p class="text-sm text-gray-600 mt-1 mb-6">
-      La boîte commune du club (par exemple info@…) est recopiée en lecture dans activibe. Réservé aux responsables du club.
+      La boîte commune du club (par exemple info@…) est recopiée dans activibe, et les réponses partent par elle. Réservé aux responsables du club.
     </p>
 
     <div v-if="loading" class="text-sm text-gray-500 py-8">Chargement…</div>
@@ -34,6 +35,46 @@
           <dt class="text-gray-500">Dernière synchro</dt><dd>{{ longMailDate(mailbox.last_synced_at) }}</dd>
           <dt v-if="mailbox.messages_count != null" class="text-gray-500">E-mails copiés</dt><dd v-if="mailbox.messages_count != null">{{ mailbox.messages_count }}</dd>
         </dl>
+      </section>
+
+      <section v-if="mailbox" class="mb-6 rounded-lg border border-gray-200 bg-white p-5 space-y-3" data-testid="mailbox-notifications">
+        <h2 class="text-base font-semibold text-gray-900">Mes notifications des nouveaux e-mails</h2>
+        <p class="text-xs text-gray-600">
+          Réglage personnel. La pastille du menu « Boîte e-mail » est toujours affichée. Les e-mails de notification ne
+          contiennent que l'expéditeur et le sujet, jamais le contenu.
+        </p>
+        <label class="flex items-center gap-2 text-sm text-gray-700">
+          <input v-model="notify.in_app" type="checkbox" data-testid="notify-in-app">
+          Dans la cloche des notifications d'activibe
+        </label>
+        <fieldset class="space-y-1 text-sm text-gray-700">
+          <legend class="mb-1">Par e-mail<span v-if="notifyEmail"> (à {{ notifyEmail }})</span></legend>
+          <label v-for="o in emailFrequencies" :key="o.value" class="flex items-center gap-2">
+            <input v-model="notify.email_frequency" type="radio" name="notify-email" :value="o.value" :data-testid="`notify-email-${o.value}`">
+            {{ o.label }}
+          </label>
+        </fieldset>
+        <p v-if="notifyError" class="text-sm text-red-700" role="alert" data-testid="notify-error">{{ notifyError }}</p>
+        <div class="flex justify-end">
+          <button type="button" class="px-4 py-2 text-sm rounded-lg border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50" :disabled="savingNotify" data-testid="notify-save" @click="saveNotify">
+            {{ savingNotify ? 'Enregistrement…' : 'Enregistrer mes notifications' }}
+          </button>
+        </div>
+      </section>
+
+      <section v-if="mailbox" class="mb-6 rounded-lg border border-gray-200 bg-white p-5 space-y-3" data-testid="mailbox-signature">
+        <h2 class="text-base font-semibold text-gray-900">Signature du club</h2>
+        <p class="text-xs text-gray-600">
+          Ajoutée sous chaque message envoyé depuis activibe<template v-if="mailbox.smtp_host"> (envoi par {{ mailbox.smtp_host }})</template>.
+          Texte simple, gras, italique, listes et liens.
+        </p>
+        <MailboxRichEditor v-model="signature" label="Signature du club" :disabled="savingSignature" />
+        <p v-if="signatureError" class="text-sm text-red-700" role="alert" data-testid="signature-error">{{ signatureError }}</p>
+        <div class="flex justify-end">
+          <button type="button" class="px-4 py-2 text-sm rounded-lg border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50" :disabled="savingSignature" data-testid="signature-save" @click="saveSignature">
+            {{ savingSignature ? 'Enregistrement…' : 'Enregistrer la signature' }}
+          </button>
+        </div>
       </section>
 
       <form class="mb-6 rounded-lg border border-gray-200 bg-white p-5 space-y-4" data-testid="mailbox-connect-form" @submit.prevent="connect">
@@ -119,6 +160,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import MailboxConfirmFields from '~/components/club/MailboxConfirmFields.vue'
+import MailboxRichEditor from '~/components/club/MailboxRichEditor.vue'
 import {
   isMailboxConfirmationComplete,
   longMailDate,
@@ -127,6 +169,7 @@ import {
   type ClubMailbox,
   type MailboxConfirmation,
   type MailboxDefaults,
+  type MailboxNotificationSettings,
 } from '~/composables/useClubMailbox'
 
 definePageMeta({
@@ -152,6 +195,21 @@ const connecting = ref(false)
 const disconnecting = ref(false)
 const connectError = ref('')
 const disconnectError = ref('')
+
+const signature = ref('')
+const savingSignature = ref(false)
+const signatureError = ref('')
+
+// Recommandation appliquée en attendant la décision (Q458) : cloche oui, e-mail jamais.
+const notify = reactive<MailboxNotificationSettings>({ in_app: true, email_frequency: 'never' })
+const notifyEmail = ref('')
+const savingNotify = ref(false)
+const notifyError = ref('')
+const emailFrequencies = [
+  { value: 'never', label: 'Jamais' },
+  { value: 'immediate', label: 'Dès l\'arrivée (regroupés, au plus un e-mail toutes les 15 minutes)' },
+  { value: 'daily', label: 'Un récapitulatif par jour (le matin)' },
+] as const
 
 const allowedHosts = computed(() => (defaults.value.allowed_hosts.length ? defaults.value.allowed_hosts : [defaults.value.imap_host]))
 const canConnect = computed(() =>
@@ -184,10 +242,57 @@ async function load(initial = false) {
     mailbox.value = res.data?.data?.mailbox ?? null
     if (res.data?.data?.defaults) defaults.value = res.data.data.defaults
     fillForm()
+    signature.value = mailbox.value?.signature_html ?? ''
+    if (mailbox.value) await loadNotify()
   } catch (e: any) {
     loadError.value = mailboxErrorMessage(e, 'Impossible de charger les réglages de la boîte.')
   } finally {
     loading.value = false
+  }
+}
+
+async function loadNotify() {
+  try {
+    const res = await api().get('/club/mailbox/notification-settings')
+    const data = res.data?.data ?? {}
+    notify.in_app = data.in_app ?? true
+    notify.email_frequency = data.email_frequency ?? 'never'
+    notifyEmail.value = data.email ?? ''
+  } catch { /* réglages par défaut affichés */ }
+}
+
+async function saveNotify() {
+  if (savingNotify.value) return
+  savingNotify.value = true
+  notifyError.value = ''
+  success.value = ''
+  try {
+    const res = await api().put('/club/mailbox/notification-settings', { in_app: notify.in_app, email_frequency: notify.email_frequency })
+    success.value = res.data?.message ?? 'Réglage enregistré.'
+  } catch (e: any) {
+    notifyError.value = mailboxErrorMessage(e, 'Réglage non enregistré.')
+  } finally {
+    savingNotify.value = false
+  }
+}
+
+async function saveSignature() {
+  if (savingSignature.value) return
+  savingSignature.value = true
+  signatureError.value = ''
+  success.value = ''
+  try {
+    const res = await api().put('/club/mailbox/signature', { signature_html: signature.value || null })
+    const updated = res.data?.data?.mailbox
+    if (updated) {
+      mailbox.value = updated
+      signature.value = updated.signature_html ?? ''
+    }
+    success.value = res.data?.message ?? 'Signature enregistrée.'
+  } catch (e: any) {
+    signatureError.value = mailboxErrorMessage(e, 'Signature non enregistrée.')
+  } finally {
+    savingSignature.value = false
   }
 }
 

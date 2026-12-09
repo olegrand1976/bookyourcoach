@@ -47,6 +47,7 @@
             <p class="mt-1 md:mt-2 text-sm md:text-base text-gray-600">
               Bienvenue {{ club?.name }}, gérez votre club en un seul endroit
             </p>
+            <MailboxBadgeChip class="mt-2" />
           </div>
           
           <!-- Boutons desktop -->
@@ -817,6 +818,7 @@
 import { ref, onMounted } from 'vue'
 import PredictiveAnalysis from '~/components/AI/PredictiveAnalysis.vue'
 import ClubNotificationBell from '~/components/club/ClubNotificationBell.vue'
+import MailboxBadgeChip from '~/components/club/MailboxBadgeChip.vue'
 import ExpiringSubscriptionsCard from '~/components/club/ExpiringSubscriptionsCard.vue'
 import SubscriptionEndingsKpi from '~/components/club/SubscriptionEndingsKpi.vue'
 import StudentPanel from '~/components/club/StudentPanel.vue'
