@@ -31,11 +31,23 @@ export const NOUVEAUTES: VersionNouveautes[] = [
       },
       {
         profil: 'club',
+        texte: 'Paie : dans le rapport d’un mois, un fichier Excel de prestations par enseignant (cours, attentes, abonnements, totaux) se télécharge seul ou tous ensemble, et peut être envoyé par e-mail à chaque enseignant pour contrôle, avec une date limite si vous le souhaitez. Rien n’est envoyé sans votre confirmation.',
+      },
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : les boîtes OVH Email Pro sont acceptées (serveurs pro1, pro2 ou pro3.mail.ovh.net, indiqué dans votre espace client OVH).',
+      },
+      {
+        profil: 'club',
         texte: 'Remplacements : les responsables du club sont mis en copie de la dernière relance quand un remplacement reste sans réponse une semaine après le cours.',
       },
       {
         profil: 'enseignant',
         texte: 'Remplacements : quand une demande reste sans réponse après le cours, vous et votre collègue recevez une relance par e-mail (le lendemain, puis 3 et 7 jours après) pour confirmer qui a donné le cours. Sans cette réponse, la paie ne peut pas être établie.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Mes revenus : les rapports de prestations envoyés par votre club pour contrôle se retrouvent dans « Rapports de prestations reçus », tels que vous les avez reçus.',
       },
       {
         profil: 'enseignant',
