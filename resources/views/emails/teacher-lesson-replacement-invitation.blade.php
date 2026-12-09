@@ -25,6 +25,7 @@
         <p>Bonjour {{ $replacementTeacherName }},</p>
         <p><strong>{{ $originalTeacherName }}</strong> vous demande de le ou la remplacer sur le ou les cours ci-dessous.</p>
         <p class="muted">Merci de vous connecter à votre <strong>espace enseignant</strong> pour <strong>accepter</strong> ou <strong>refuser</strong> cette demande (section remplacements / notifications).</p>
+        <p><strong>Merci de donner une réponse définitive dans activibe, même si vous vous êtes déjà mis d’accord de vive voix :</strong> sans validation, l’horaire réel du cours ne peut pas être établi et le calcul de votre paie en sera ralenti.</p>
         <p class="muted"><strong>Action attendue :</strong> ouvrez le tableau de bord puis traitez la demande dans le bloc orange "demandes de remplacement à traiter".</p>
         @if(!empty($teacherDashboardUrl))
             <p><a class="cta" href="{{ $teacherDashboardUrl }}">Traiter la demande de remplacement</a></p>
@@ -63,7 +64,7 @@
                 @endforeach
             </tbody>
         </table>
-        <p class="muted" style="margin-top:20px;">Le responsable du club est mis en copie de ce message.</p>
+        <p class="muted" style="margin-top:20px;">L’enseignant demandeur et le responsable du club sont mis en copie de ce message.</p>
     </div>
     <div class="footer">
         Message automatique — Activibe / BookYourCoach

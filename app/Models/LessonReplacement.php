@@ -26,6 +26,8 @@ class LessonReplacement extends Model
         'responded_at' => 'datetime',
         'reminder_48h_sent_at' => 'datetime',
         'reminder_24h_sent_at' => 'datetime',
+        'validation_reminders_count' => 'integer',
+        'last_validation_reminder_at' => 'datetime',
     ];
 
     /**
@@ -52,4 +54,3 @@ class LessonReplacement extends Model
         return $this->belongsTo(Teacher::class, 'replacement_teacher_id');
     }
 }
-

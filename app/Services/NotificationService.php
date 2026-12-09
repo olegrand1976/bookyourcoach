@@ -164,7 +164,19 @@ class NotificationService
                 return;
             }
 
+            // Le demandeur est en copie : les deux enseignants de l'échange savent dès le lancement
+            // qu'une réponse définitive est attendue dans activibe (paie).
             $ccEmails = $this->clubStakeholderEmails($club);
+            $originalEmail = trim((string) $originalTeacher->user?->email);
+            if ($originalEmail !== '' && filter_var($originalEmail, FILTER_VALIDATE_EMAIL)) {
+                $ccEmails[] = $originalEmail;
+            }
+            $toNorm = strtolower(trim($replacementUser->email));
+            $ccEmails = collect($ccEmails)
+                ->filter(fn ($e) => strtolower(trim((string) $e)) !== $toNorm)
+                ->unique(fn ($e) => strtolower(trim((string) $e)))
+                ->values()
+                ->all();
             $dashboardUrl = FrontendUrl::login('/teacher/dashboard#pending-replacements');
 
             Mail::to($replacementUser->email)->send(new TeacherLessonReplacementInvitationMail(

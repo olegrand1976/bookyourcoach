@@ -51,6 +51,8 @@ fi
 TASKS=(
   "watch-expiring|artisan,subscriptions:watch-expiring|45 7 * * *|ENABLED"
   "replacement-reminders|artisan,lesson-replacements:send-pending-reminders|0 * * * *|ENABLED"
+  # Remplacements sans réponse définitive après le cours (paie) : en pause jusqu'à validation d'un --dry-run.
+  "replacement-validation|artisan,lesson-replacements:send-validation-reminders|15 8 * * *|PAUSED"
   "prune-idle-tokens|artisan,auth:prune-idle-tokens|30 3 * * *|ENABLED"
   "prune-login-history|artisan,auth:prune-login-history|45 3 * * *|ENABLED"
   "expense-limits|artisan,volunteer:fetch-expense-limits|0 6 1 1 *|ENABLED"

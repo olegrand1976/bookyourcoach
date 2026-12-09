@@ -131,8 +131,35 @@
       </div>
 
 
+      <!-- Remplacements à valider : cours passé, demande toujours en attente (bloque la paie) -->
+      <div
+        v-if="replacementsToValidate.length > 0"
+        id="remplacements-a-valider"
+        class="mb-8 scroll-mt-20"
+      >
+        <div class="bg-red-50 border-l-4 border-red-500 rounded-lg p-6">
+          <h3 class="text-lg font-medium text-red-800">
+            ⚠️ Réponse à valider : {{ replacementsToValidate.length }} remplacement(s) sur un cours déjà passé
+          </h3>
+          <p class="mt-2 text-sm text-red-800">
+            Sans réponse définitive, l'horaire réel du cours ne peut pas être établi et le calcul de votre paie en sera ralenti.
+          </p>
+          <ul class="mt-3 space-y-1 text-sm text-gray-800">
+            <li v-for="replacement in replacementsToValidate" :key="replacement.id">
+              📅 {{ formatDate(replacement.lesson?.start_time) }} à {{ formatTime(replacement.lesson?.start_time) }} —
+              <template v-if="Number(replacement.replacement_teacher_id) === currentTeacherId">
+                demande de {{ replacement.original_teacher?.user?.name }} : acceptez si vous avez donné ce cours, sinon refusez.
+              </template>
+              <template v-else>
+                demande envoyée à {{ replacement.replacement_teacher?.user?.name }} : s'il ou elle a donné le cours, demandez-lui de l'accepter ; sinon, supprimez la demande.
+              </template>
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <!-- Notifications de demandes envoyées -->
-      <div v-if="pendingReplacementsSent.length > 0" class="mb-8">
+      <div v-if="pendingReplacementsSent.length > 0" id="pending-replacements-sent" class="mb-8 scroll-mt-20">
         <div class="bg-blue-50 border-l-4 border-blue-500 rounded-lg p-6">
           <div class="flex items-start">
             <div class="flex-shrink-0">
@@ -808,6 +835,21 @@ const pendingReplacementsSent = computed(() => {
   return allReplacements.value.filter(r =>
     r.status === 'pending' &&
     Number(r.original_teacher_id) === teacherId
+  )
+})
+
+// Demandes encore en attente alors que le cours a commencé : réponse définitive à valider (paie)
+const replacementsToValidate = computed(() => {
+  const teacherId = currentTeacherId.value
+  if (teacherId == null) {
+    return []
+  }
+  const now = Date.now()
+  return allReplacements.value.filter(r =>
+    r.status === 'pending' &&
+    r.lesson?.start_time &&
+    new Date(r.lesson.start_time).getTime() < now &&
+    (Number(r.replacement_teacher_id) === teacherId || Number(r.original_teacher_id) === teacherId)
   )
 })
 

@@ -35,6 +35,7 @@
         <p>Bonjour {{ $replacementTeacherName }},</p>
         <p><strong>{{ $originalTeacherName }}</strong> attend toujours votre réponse pour le remplacement ci-dessous.</p>
         <p class="muted">Merci de vous connecter à votre <strong>espace enseignant</strong> pour <strong>accepter</strong> ou <strong>refuser</strong> sans délai.</p>
+        <p><strong>Sans réponse définitive dans activibe, l’horaire réel du cours ne peut pas être établi et le calcul de la paie en sera ralenti.</strong></p>
         @if(!empty($teacherDashboardUrl))
             <p><a class="cta" href="{{ $teacherDashboardUrl }}">Ouvrir mon espace enseignant</a></p>
         @endif

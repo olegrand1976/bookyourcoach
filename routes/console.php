@@ -68,6 +68,15 @@ Schedule::command('lesson-replacements:send-pending-reminders')
         \Log::error('Échec des relances automatiques demandes de remplacement');
     });
 
+// Cours passés dont la demande de remplacement attend toujours une réponse définitive :
+// relance des deux enseignants (J+1, J+3, J+7), sans quoi la paie ne peut pas être calculée.
+Schedule::command('lesson-replacements:send-validation-reminders')
+    ->dailyAt('08:15')
+    ->timezone('Europe/Brussels')
+    ->onFailure(function () {
+        \Log::error('Échec des relances de validation des remplacements');
+    });
+
 // Veille (matin 8h par défaut) : planning du lendemain + analyse IA (Gemini) pour optimisation et contraintes famille
 if (config('bookyourcoach.club_daily_planning_insight.enabled', true)) {
     $insightTz = config('bookyourcoach.club_daily_planning_insight.timezone', 'Europe/Brussels');
