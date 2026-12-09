@@ -6,6 +6,7 @@ use App\Models\ClubClosureDay;
 use App\Models\Lesson;
 use App\Models\SubscriptionInstance;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -125,15 +126,159 @@ class CommissionCalculationService
      *
      * @return array{report: array, lines_by_teacher: array<int, array<int, array<string, mixed>>>}
      */
-    public function generatePayrollReportWithLines(int $year, int $month, ?int $clubId = null): array
+    public function generatePayrollReportWithLines(int $year, int $month, ?int $clubId = null, ?int $onlyTeacherId = null): array
     {
-        return $this->computePayrollReport($year, $month, $clubId, true);
+        return $this->computePayrollReport($year, $month, $clubId, true, $onlyTeacherId);
+    }
+
+    /**
+     * Cours retenus pour la paie d'une période (source unique : rapport, modale paiements, report).
+     *
+     * - statut confirmé ou terminé, enseignant renseigné ;
+     * - date_paiement dans la période, ou date_paiement vide et début du cours dans la période ;
+     * - cours marqués « [NON PAYÉ] » exclus sauf si $includeMarkedUnpaid (la modale les liste).
+     *
+     * Aucun filtre sur le prix : la paie se calcule au tarif horaire quand il existe, et les cours
+     * sans base de calcul sont écartés ensuite (montant nul). Les congés club se filtrent après coup
+     * ({@see excludeLessonsOnClubClosureDays()}).
+     */
+    public function payrollLessonsQuery(Carbon $startDate, Carbon $endDate, ?int $clubId, bool $includeMarkedUnpaid = false): Builder
+    {
+        $query = Lesson::query()
+            ->whereNotNull('teacher_id')
+            ->whereIn('status', ['confirmed', 'completed'])
+            ->where(function ($query) use ($startDate, $endDate) {
+                $query->where(function ($q) use ($startDate, $endDate) {
+                    $q->whereNotNull('date_paiement')
+                        ->whereBetween('date_paiement', [$startDate, $endDate]);
+                })->orWhere(function ($q) use ($startDate, $endDate) {
+                    $q->whereNull('date_paiement')
+                        ->whereBetween('start_time', [$startDate->copy()->startOfDay(), $endDate->copy()->endOfDay()]);
+                });
+            });
+
+        if (! $includeMarkedUnpaid) {
+            $query->where(function ($q) {
+                $q->whereNull('notes')
+                    ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
+            });
+        }
+
+        if ($clubId !== null) {
+            $query->where('club_id', $clubId);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Montant de paie d'un cours, avec sa base de calcul et son segment (même règle que le rapport).
+     *
+     * @return array{amount: float, basis: string, basis_label: string, notification: ?string, segment: string, duree_minutes: ?int}
+     */
+    public function lessonPayrollBreakdown(Lesson $lesson): array
+    {
+        $payroll = $this->resolveLessonPayrollAmountWithBasis($lesson);
+
+        return $payroll + [
+            'segment' => $this->lessonCountsAsDcl($lesson) ? 'DCL' : 'NDCL',
+            'duree_minutes' => $this->lessonScheduledDurationMinutes($lesson),
+        ];
+    }
+
+    /**
+     * Paiements d'abonnement du mois que la paie ignore faute d'enseignant : aucun cours relié et
+     * pas de teacher_id sur l'abonnement (mêmes filtres que la partie 1 du rapport). Lecture seule :
+     * rien n'est attribué automatiquement, le club choisit lui-même l'enseignant (décision du 09/12/2026).
+     *
+     * @return array<int, array{subscription_instance_id: int, subscription_number: ?string, formule: string, students: string, date_paiement: ?string, montant: float}>
+     */
+    public function unassignedSubscriptionPayments(int $year, int $month, ?int $clubId): array
+    {
+        $startDate = Carbon::create($year, $month, 1)->startOfMonth();
+        $endDate = Carbon::create($year, $month, 1)->endOfMonth();
+
+        $query = SubscriptionInstance::query()
+            ->whereBetween('date_paiement', [$startDate, $endDate])
+            ->whereNotNull('montant')
+            ->where('montant', '>', 0)
+            ->whereIn('status', ['active', 'completed'])
+            ->whereNull('teacher_id')
+            ->whereDoesntHave('lessons')
+            ->with(['subscription.template', 'students.user'])
+            ->orderBy('date_paiement')
+            ->orderBy('id');
+
+        if ($clubId !== null) {
+            $query->whereHas('subscription', fn ($q) => $q->where('club_id', $clubId));
+        }
+
+        return $query->get()->map(function (SubscriptionInstance $instance) {
+            $subscription = $instance->subscription;
+            $number = $subscription?->subscription_number;
+            $model = $subscription?->template?->model_number;
+            $formule = trim(($number ? 'Abonnement '.$number : 'Abonnement').($model ? ' · modèle '.$model : ''));
+            $students = $instance->students
+                ->map(fn ($student) => $this->formatPayrollSingleStudentDisplayName($student))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            return [
+                'subscription_instance_id' => (int) $instance->id,
+                'subscription_number' => $number,
+                'formule' => $formule,
+                'students' => $students !== [] ? implode(', ', $students) : '(Aucun élève)',
+                'date_paiement' => $instance->date_paiement ? Carbon::parse($instance->date_paiement)->format('Y-m-d') : null,
+                'montant' => round((float) $instance->montant, 2),
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * Cours donnés dans le mois (début du cours dans le mois) mais réglés plus tard (date_paiement
+     * postérieure au mois, action « reporter ») : montant de paie calculé comme dans le rapport.
+     * Ces cours sont déjà absents du « total à payer » du mois.
+     */
+    public function computeDeferredLessonsAmount(int $year, int $month, ?int $clubId = null): float
+    {
+        $startDate = Carbon::create($year, $month, 1)->startOfMonth();
+        $endDate = Carbon::create($year, $month, 1)->endOfMonth();
+
+        $query = Lesson::query()
+            ->whereNotNull('teacher_id')
+            ->whereIn('status', ['confirmed', 'completed'])
+            ->whereBetween('start_time', [$startDate, $endDate])
+            ->whereNotNull('date_paiement')
+            ->where('date_paiement', '>', $endDate)
+            ->where(function ($q) {
+                $q->whereNull('notes')
+                    ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
+            })
+            ->with(['teacher.clubs', 'courseType', 'subscriptionInstances.subscription.template']);
+
+        if ($clubId !== null) {
+            $query->where('club_id', $clubId);
+        }
+
+        $lessons = $this->filterOutLessonsOnClubClosureDays($query->get(), $startDate, $endDate, $clubId);
+
+        $total = 0.0;
+        foreach ($lessons as $lesson) {
+            $amount = $this->resolveLessonPayrollAmountWithBasis($lesson)['amount'];
+            if ($amount > 0) {
+                $total += $amount;
+            }
+        }
+
+        return round($total, 2);
     }
 
     /**
      * @return array{report: array, lines_by_teacher: array<int, array<int, array<string, mixed>>>}
      */
-    private function computePayrollReport(int $year, int $month, ?int $clubId, bool $includeLines = true): array
+    private function computePayrollReport(int $year, int $month, ?int $clubId, bool $includeLines = true, ?int $onlyTeacherId = null): array
     {
         // Définir la période de recherche
         $startDate = Carbon::create($year, $month, 1)->startOfMonth();
@@ -165,6 +310,11 @@ class CommissionCalculationService
         // Une fois au moins un cours consommé (pivot subscription_lessons), tout le montant passe par
         // les lignes cours ; sinon une double compta apparaît (paiement + séances au prorata).
         $subscriptionQuery->whereDoesntHave('lessons');
+
+        // Un seul enseignant (modale paiements) : sans cours relié, l'enseignant est teacher_id.
+        if ($onlyTeacherId !== null) {
+            $subscriptionQuery->where('teacher_id', $onlyTeacherId);
+        }
 
         $subscriptionInstances = $subscriptionQuery->get();
 
@@ -245,43 +395,8 @@ class CommissionCalculationService
         // - Si date_paiement est définie et dans la période : cours déjà payé dans cette période
         // - Si date_paiement est null et start_time dans la période : cours à payer dans cette période
         // Note : date_paiement sert à marquer un cours comme payé (étape future du développement)
-        $lessonQuery = Lesson::whereNotNull('teacher_id')
-            ->whereIn('status', ['confirmed', 'completed'])
-            ->where(function ($query) use ($startDate, $endDate) {
-                // Soit date_paiement est dans la période (cours payé ou reporté), soit start_time est dans la période (cours à payer)
-                // Exclure les cours marqués comme non payés (notes contient [NON PAYÉ])
-                $query->where(function ($q) use ($startDate, $endDate) {
-                    // Cas 1 : date_paiement est définie et dans la période (cours déjà payé ou reporté dans cette période)
-                    $q->whereNotNull('date_paiement')
-                        ->whereBetween('date_paiement', [$startDate, $endDate])
-                        ->where(function ($subQ) {
-                            // Exclure les cours marqués comme non payés
-                            $subQ->whereNull('notes')
-                                ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
-                        });
-                })->orWhere(function ($q) use ($startDate, $endDate) {
-                    // Cas 2 : date_paiement est null et start_time dans la période (cours à payer dans cette période)
-                    // Exclure les cours marqués comme non payés
-                    $q->whereNull('date_paiement')
-                        ->whereBetween('start_time', [$startDate->copy()->startOfDay(), $endDate->copy()->endOfDay()])
-                        ->where(function ($subQ) {
-                            $subQ->whereNull('notes')
-                                ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
-                        });
-                });
-            })
-            ->where(function ($query) {
-                $query->where(function ($q) {
-                    $q->whereNotNull('montant')->where('montant', '>', 0);
-                })
-                    ->orWhere(function ($q) {
-                        $q->whereNull('montant')->orWhere('montant', '<=', 0);
-                        $q->whereNotNull('price')->where('price', '>', 0);
-                    })
-                    ->orWhereHas('subscriptionInstances', function ($q) {
-                        $q->whereNotNull('montant')->where('montant', '>', 0);
-                    });
-            })
+        $lessonQuery = $this->payrollLessonsQuery($startDate, $endDate, $clubId, false)
+            ->when($onlyTeacherId !== null, fn ($q) => $q->where('teacher_id', $onlyTeacherId))
             ->with(array_merge([
                 'teacher.user',
                 'teacher.clubs',
@@ -289,11 +404,6 @@ class CommissionCalculationService
                 'courseType',
                 'subscriptionInstances.subscription.template',
             ], $includeLines ? ['student.user', 'students.user'] : []));
-
-        // Filtrer par club si spécifié
-        if ($clubId !== null) {
-            $lessonQuery->where('club_id', $clubId);
-        }
 
         $lessons = $this->filterOutLessonsOnClubClosureDays(
             $lessonQuery->get(),
@@ -312,9 +422,6 @@ class CommissionCalculationService
                 continue;
             }
 
-            // Initialiser l'entrée pour cet enseignant si nécessaire
-            $this->initializeTeacherEntry($report, $teacherId);
-
             // Calculer la commission selon le type (DCL ou NDCL)
             try {
                 $payroll = $this->resolveLessonPayrollAmountWithBasis($lesson);
@@ -328,6 +435,9 @@ class CommissionCalculationService
 
                     continue;
                 }
+
+                // Entrée enseignant créée seulement pour un cours réellement payé
+                $this->initializeTeacherEntry($report, $teacherId);
 
                 $commission = $amount;
                 // RÈGLE : est_legacy sur le cours prioritaire pour les lignes cours ; sinon hériter de l’instance d’abonnement
@@ -616,10 +726,23 @@ class CommissionCalculationService
      */
     private function filterOutLessonsOnClubClosureDays(Collection $lessons, Carbon $startDate, Carbon $endDate, ?int $clubId): Collection
     {
+        // Les fermetures se lisent sur les dates des cours eux-mêmes, pas sur le mois du rapport :
+        // un cours reporté (date_paiement) peut appartenir à un autre mois (contrôle paie A4).
+        $days = $lessons
+            ->map(fn (Lesson $lesson) => $lesson->start_time ? LessonCalendarDate::toYmd($lesson->start_time) : null)
+            ->filter()
+            ->values();
+        if ($days->isEmpty()) {
+            return $lessons->values();
+        }
+
         $query = ClubClosureDay::query()
-            ->whereBetween('closed_on', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')]);
+            ->whereDate('closed_on', '>=', $days->min())
+            ->whereDate('closed_on', '<=', $days->max());
         if ($clubId !== null) {
             $query->where('club_id', $clubId);
+        } else {
+            $query->whereIn('club_id', $lessons->pluck('club_id')->filter()->unique()->values()->all());
         }
         $closedKeys = [];
         foreach ($query->get(['club_id', 'closed_on']) as $row) {
@@ -724,12 +847,21 @@ class CommissionCalculationService
                     return $a->start_time <=> $b->start_time;
                 });
                 $n = count($dayLessons);
+                // Fin réelle d'occupation : le cours qui finit le plus tard parmi ceux déjà commencés.
+                // Avec deux cours qui se chevauchent, l'attente part de la fin du plus long, pas du
+                // dernier commencé (contrôle paie A3).
+                $prev = null;
+                $prevEnd = null;
                 for ($i = 0; $i < $n - 1; $i++) {
-                    $prev = $dayLessons[$i];
+                    $current = $dayLessons[$i];
+                    $currentEnd = $this->lessonEndTimeForGapCompensation($current);
+                    if ($currentEnd && (! $prevEnd || $currentEnd->greaterThan($prevEnd))) {
+                        $prevEnd = $currentEnd;
+                        $prev = $current;
+                    }
                     $next = $dayLessons[$i + 1];
-                    $prevEnd = $this->lessonEndTimeForGapCompensation($prev);
                     $nextStart = $next->start_time ? Carbon::parse($next->start_time) : null;
-                    if (! $prevEnd || ! $nextStart) {
+                    if (! $prev || ! $prevEnd || ! $nextStart) {
                         continue;
                     }
                     $gapSec = $nextStart->getTimestamp() - $prevEnd->getTimestamp();
@@ -999,6 +1131,18 @@ class CommissionCalculationService
     }
 
     /**
+     * « année, mois » d'une colonne date, compatible MySQL et SQLite (tests).
+     */
+    private function yearMonthSelect(Builder $query, string $column): string
+    {
+        if ($query->getConnection()->getDriverName() === 'sqlite') {
+            return "CAST(strftime('%Y', {$column}) AS INTEGER) as year, CAST(strftime('%m', {$column}) AS INTEGER) as month";
+        }
+
+        return "YEAR({$column}) as year, MONTH({$column}) as month";
+    }
+
+    /**
      * Obtenir les périodes disponibles pour les rapports
      *
      * @param  int|null  $clubId  ID du club pour filtrer (optionnel)
@@ -1019,24 +1163,17 @@ class CommissionCalculationService
             });
         }
 
-        $subscriptionDates = $subscriptionQuery->selectRaw('YEAR(date_paiement) as year, MONTH(date_paiement) as month')
+        $subscriptionDates = $subscriptionQuery
+            ->selectRaw($this->yearMonthSelect($subscriptionQuery, 'date_paiement'))
             ->distinct()
             ->get();
 
-        // Chercher dans les cours individuels
-        // RÈGLE : Inclure les cours avec date_paiement OU les cours sans date_paiement (basés sur start_time)
+        // Cours : même périmètre que le rapport (cours sur abonnement compris, aucun filtre de prix).
+        // Avant le contrôle paie (A5), les mois dont tous les cours étaient sur abonnement manquaient.
         $baseLessonQuery = function ($clubId) {
-            $query = \App\Models\Lesson::whereDoesntHave('subscriptionInstances')
-                ->whereIn('status', ['confirmed', 'completed'])
-                ->where(function ($q) {
-                    // Soit montant est défini et > 0, soit price est défini et > 0
-                    $q->where(function ($subQ) {
-                        $subQ->whereNotNull('montant')->where('montant', '>', 0);
-                    })->orWhere(function ($subQ) {
-                        $subQ->whereNull('montant')->orWhere('montant', '<=', 0);
-                        $subQ->whereNotNull('price')->where('price', '>', 0);
-                    });
-                });
+            $query = Lesson::query()
+                ->whereNotNull('teacher_id')
+                ->whereIn('status', ['confirmed', 'completed']);
 
             if ($clubId !== null) {
                 $query->where('club_id', $clubId);
@@ -1046,16 +1183,16 @@ class CommissionCalculationService
         };
 
         // Récupérer les dates depuis date_paiement
-        $lessonDatesWithPayment = $baseLessonQuery($clubId)
-            ->whereNotNull('date_paiement')
-            ->selectRaw('YEAR(date_paiement) as year, MONTH(date_paiement) as month')
+        $withPayment = $baseLessonQuery($clubId)->whereNotNull('date_paiement');
+        $lessonDatesWithPayment = $withPayment
+            ->selectRaw($this->yearMonthSelect($withPayment, 'date_paiement'))
             ->distinct()
             ->get();
 
         // Récupérer les dates depuis start_time (pour les cours sans date_paiement)
-        $lessonDatesWithoutPayment = $baseLessonQuery($clubId)
-            ->whereNull('date_paiement')
-            ->selectRaw('YEAR(start_time) as year, MONTH(start_time) as month')
+        $withoutPayment = $baseLessonQuery($clubId)->whereNull('date_paiement');
+        $lessonDatesWithoutPayment = $withoutPayment
+            ->selectRaw($this->yearMonthSelect($withoutPayment, 'start_time'))
             ->distinct()
             ->get();
 

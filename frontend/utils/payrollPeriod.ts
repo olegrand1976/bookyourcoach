@@ -89,3 +89,37 @@ export function formatDayWaitingSharePercent(lessonMinutes: number, waitingMinut
   if (pct === null) return '—'
   return formatPercentValue(pct)
 }
+
+export type UnassignedSubscriptionPayment = {
+  subscription_instance_id: number
+  formule?: string
+  students?: string
+  date_paiement?: string | null
+  montant?: number
+}
+
+/** Nombre d'abonnements du mois comptés dans la paie d'aucun enseignant (statistique du rapport). */
+export function unassignedSubscriptionsCount(statistics: { abonnements_sans_enseignant?: number } | null | undefined): number {
+  const n = Number(statistics?.abonnements_sans_enseignant ?? 0)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
+/** Bandeau d'avertissement du mois, ou null si rien à signaler. */
+export function unassignedSubscriptionsWarning(count: number): string | null {
+  if (!Number.isFinite(count) || count <= 0) return null
+  return count === 1
+    ? "1 abonnement n'est compté dans la paie d'aucun enseignant : attribuez-lui un enseignant."
+    : `${count} abonnements ne sont comptés dans la paie d'aucun enseignant : attribuez-leur un enseignant.`
+}
+
+/** Lien vers la fiche de l'abonnement dans l'écran Abonnements du club. */
+export function unassignedSubscriptionLink(row: Pick<UnassignedSubscriptionPayment, 'subscription_instance_id'>): string {
+  return `/club/subscriptions?instance=${encodeURIComponent(String(row.subscription_instance_id))}`
+}
+
+/** « 2025-11-03 » → « 03/11/2025 » (sans conversion de fuseau). */
+export function formatYmdFr(ymd: string | null | undefined): string {
+  if (!ymd) return '—'
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd)
+}
