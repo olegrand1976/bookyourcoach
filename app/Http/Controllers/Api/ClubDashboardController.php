@@ -320,7 +320,7 @@ class ClubDashboardController extends Controller
                 DB::raw('NULL as name'),
                 DB::raw('NULL as email'),
                 DB::raw('NULL as phone'),
-                DB::raw('"no_name" as missing_field')
+                DB::raw("'no_name' as missing_field")
             )
             ->get();
         
@@ -376,7 +376,7 @@ class ClubDashboardController extends Controller
                 'users.last_name',
                 'users.email',
                 'users.phone',
-                DB::raw('"no_name" as missing_field')
+                DB::raw("'no_name' as missing_field")
             )
             ->get()
             ->map(function($student) {
@@ -416,7 +416,7 @@ class ClubDashboardController extends Controller
                 'users.last_name',
                 'users.email',
                 'users.phone',
-                DB::raw('"no_email" as missing_field')
+                DB::raw("'no_email' as missing_field")
             )
             ->get()
             ->map(function($student) {

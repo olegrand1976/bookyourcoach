@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Sql;
 use App\Models\Lesson;
 use App\Models\SubscriptionRecurringSlot;
 use Carbon\Carbon;
@@ -330,19 +331,8 @@ class SubscriptionRecurringSlotDiagnosticsService
         Carbon $to,
     ): Collection {
         return $this->baseRelatedFutureQuery($slot, $from, $to)
-            ->when(
-                DB::connection()->getDriverName() === 'sqlite',
-                fn ($q) => $q->whereRaw(
-                    "CAST(strftime('%w', start_time) AS INTEGER) = ?",
-                    [(int) $slot->day_of_week]
-                ),
-                function ($q) use ($slot) {
-                    $dayOfWeekMySQL = ((int) $slot->day_of_week) === 0 ? 1 : ((int) $slot->day_of_week + 1);
-
-                    return $q->whereRaw('DAYOFWEEK(start_time) = ?', [$dayOfWeekMySQL]);
-                }
-            )
-            ->whereRaw('TIME(start_time) = ?', [Carbon::parse($slot->start_time)->format('H:i:s')])
+            ->whereRaw(Sql::jourSemaine('start_time').' = ?', [Sql::jourSemaineDepuisCarbon((int) $slot->day_of_week)])
+            ->whereRaw(Sql::heure('start_time').' = ?', [Carbon::parse($slot->start_time)->format('H:i:s')])
             ->orderBy('start_time')
             ->get();
     }

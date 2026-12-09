@@ -167,7 +167,7 @@ class DashboardController extends Controller
 
         if ($request->has('subject')) {
             $query->whereHas('courseType', function ($q) use ($request) {
-                $q->where('name', 'like', '%'.$request->subject.'%');
+                $q->whereLike('name', '%'.$request->subject.'%');
             });
         }
 
@@ -969,7 +969,7 @@ class DashboardController extends Controller
 
         if ($request->has('subject')) {
             $query->whereHas('courseTypes', function ($q) use ($request) {
-                $q->where('name', 'like', '%'.$request->subject.'%');
+                $q->whereLike('name', '%'.$request->subject.'%');
             });
         }
 
@@ -1004,17 +1004,17 @@ class DashboardController extends Controller
         if ($request->has('q')) {
             $query->where(function ($q) use ($request) {
                 $q->whereHas('courseType', function ($cq) use ($request) {
-                    $cq->where('name', 'like', '%'.$request->q.'%');
+                    $cq->whereLike('name', '%'.$request->q.'%');
                 })
                     ->orWhereHas('teacher.user', function ($tq) use ($request) {
-                        $tq->where('name', 'like', '%'.$request->q.'%');
+                        $tq->whereLike('name', '%'.$request->q.'%');
                     });
             });
         }
 
         if ($request->has('subject')) {
             $query->whereHas('courseType', function ($q) use ($request) {
-                $q->where('name', 'like', '%'.$request->subject.'%');
+                $q->whereLike('name', '%'.$request->subject.'%');
             });
         }
 

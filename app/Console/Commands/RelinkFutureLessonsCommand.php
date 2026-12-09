@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\Sql;
 use App\Models\Lesson;
 use App\Models\LessonActionLog;
 use App\Models\SubscriptionInstance;
@@ -52,7 +53,7 @@ class RelinkFutureLessonsCommand extends Command
                 ->where('l.start_time', '>', now())
                 ->where(function ($q) {
                     $q->where('si.status', '!=', 'active')
-                        ->orWhereRaw('DATE(l.start_time) > DATE(si.expires_at)');
+                        ->orWhereRaw(Sql::date('l.start_time').' > '.Sql::date('si.expires_at'));
                 })
                 ->orderBy('l.start_time')
                 ->select('sl.lesson_id', 'sl.subscription_instance_id')

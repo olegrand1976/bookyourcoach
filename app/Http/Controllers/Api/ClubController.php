@@ -763,14 +763,14 @@ class ClubController extends Controller
             if (!empty($search)) {
                 $searchTerm = '%' . $search . '%';
                 $query->where(function($q) use ($searchTerm) {
-                    $q->where('users.name', 'like', $searchTerm)
-                      ->orWhere('users.first_name', 'like', $searchTerm)
-                      ->orWhere('users.last_name', 'like', $searchTerm)
-                      ->orWhere('users.email', 'like', $searchTerm)
-                      ->orWhere('students.first_name', 'like', $searchTerm)
-                      ->orWhere('students.last_name', 'like', $searchTerm)
-                      ->orWhere(DB::raw("CONCAT(COALESCE(users.first_name, ''), ' ', COALESCE(users.last_name, ''))"), 'like', $searchTerm)
-                      ->orWhere(DB::raw("CONCAT(COALESCE(students.first_name, ''), ' ', COALESCE(students.last_name, ''))"), 'like', $searchTerm);
+                    $q->whereLike('users.name', $searchTerm)
+                      ->orWhereLike('users.first_name', $searchTerm)
+                      ->orWhereLike('users.last_name', $searchTerm)
+                      ->orWhereLike('users.email', $searchTerm)
+                      ->orWhereLike('students.first_name', $searchTerm)
+                      ->orWhereLike('students.last_name', $searchTerm)
+                      ->orWhereLike(DB::raw("CONCAT(COALESCE(users.first_name, ''), ' ', COALESCE(users.last_name, ''))"), $searchTerm)
+                      ->orWhereLike(DB::raw("CONCAT(COALESCE(students.first_name, ''), ' ', COALESCE(students.last_name, ''))"), $searchTerm);
                 });
             }
             

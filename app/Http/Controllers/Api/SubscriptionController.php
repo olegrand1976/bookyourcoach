@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\Sql;
 use App\Http\Controllers\Controller;
 use App\Models\Subscription;
 use App\Models\SubscriptionTemplate;
@@ -87,14 +88,14 @@ class SubscriptionController extends Controller
                     $subscriptionQuery->where(function ($outer) use ($like) {
                         $outer->whereHas('instances.students', function ($q) use ($like) {
                             $q->where(function ($w) use ($like) {
-                                $w->where('students.first_name', 'like', $like)
-                                    ->orWhere('students.last_name', 'like', $like);
+                                $w->whereLike('students.first_name', $like)
+                                    ->orWhereLike('students.last_name', $like);
                             });
                         })->orWhereHas('instances.students.user', function ($q) use ($like) {
-                            $q->where('users.name', 'like', $like)
-                                ->orWhere('users.first_name', 'like', $like)
-                                ->orWhere('users.last_name', 'like', $like)
-                                ->orWhere('users.email', 'like', $like);
+                            $q->whereLike('users.name', $like)
+                                ->orWhereLike('users.first_name', $like)
+                                ->orWhereLike('users.last_name', $like)
+                                ->orWhereLike('users.email', $like);
                         });
                     });
                 }
@@ -2133,10 +2134,10 @@ class SubscriptionController extends Controller
                 }
                 
                 // Filtrer par jour de semaine (MySQL DAYOFWEEK : 1=Dimanche, 7=Samedi)
-                $futureLessonsQuery->whereRaw('DAYOFWEEK(lessons.start_time) = ?', [$referenceDayOfWeek])
+                $futureLessonsQuery->whereRaw(Sql::jourSemaine('lessons.start_time').' = ?', [$referenceDayOfWeek])
                     // Filtrer par plage horaire (même heure de début et fin)
-                    ->whereRaw('TIME(lessons.start_time) = ?', [$referenceLessonTime])
-                    ->whereRaw('TIME(lessons.end_time) = ?', [$referenceLessonEndTime])
+                    ->whereRaw(Sql::heure('lessons.start_time').' = ?', [$referenceLessonTime])
+                    ->whereRaw(Sql::heure('lessons.end_time').' = ?', [$referenceLessonEndTime])
                     // Filtrer par élève
                     ->where('lessons.student_id', $referenceStudentId)
                     // Filtrer par club
