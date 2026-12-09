@@ -11,14 +11,36 @@ substitutions:
   _API_PUBLIC_URL: https://activibe.be
   _WEB_PUBLIC_URL: https://activibe.be
   _MIGRATE_JOB: bookyourcoach-migrate
+  # Commit court affiché dans l'interface et /api/health. Rempli par le déclencheur ($SHORT_SHA) ; pour un
+  # gcloud builds submit manuel : --substitutions=_APP_COMMIT=$(git rev-parse --short HEAD).
+  _APP_COMMIT: ""
 
 options:
   logging: CLOUD_LOGGING_ONLY
 
 steps:
+  # Version (fichier VERSION, source unique) et commit court, lus par les deux images et le déploiement de l'API :
+  #   build-info.env (racine, partagé entre étapes) et frontend/build-info.json (contexte de l'image web,
+  #   lu par nuxt.config.ts au build).
+  - id: build-info
+    name: busybox
+    entrypoint: sh
+    waitFor: ["-"]
+    args:
+      - -c
+      - |
+        set -eu
+        version=$$(tr -d '[:space:]' < VERSION)
+        commit="${_APP_COMMIT}"
+        [ -n "$$commit" ] || commit="$SHORT_SHA"
+        [ -n "$$commit" ] || commit="inconnu"
+        printf 'APP_VERSION=%s\nAPP_COMMIT=%s\n' "$$version" "$$commit" > build-info.env
+        printf '{"version":"%s","commit":"%s"}\n' "$$version" "$$commit" > frontend/build-info.json
+        echo "Version $$version, commit $$commit"
+
   - id: build-api
     name: gcr.io/kaniko-project/executor:latest
-    waitFor: ["-"]
+    waitFor: ["build-info"]
     args:
       - --destination=${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/api:$BUILD_ID
       - --destination=${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/api:latest
@@ -28,7 +50,7 @@ steps:
 
   - id: build-web
     name: gcr.io/kaniko-project/executor:latest
-    waitFor: ["-"]
+    waitFor: ["build-info"]
     args:
       - --destination=${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/web:$BUILD_ID
       - --destination=${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/web:latest
@@ -50,6 +72,7 @@ steps:
         CONNECTOR="projects/$PROJECT_ID/locations/${_RUN_REGION}/connectors/${_VPC_CONNECTOR}"
         WEB_HOST="${_WEB_PUBLIC_URL}"
         WEB_HOST="$${WEB_HOST#https://}"
+        . /workspace/build-info.env
         ENV_FILE="/tmp/byc-api-env.yaml"
         printf '%s\n' \
           "APP_NAME: ActiVibe" \
@@ -89,6 +112,8 @@ steps:
           "GEMINI_IMAGE_MODEL: gemini-3.1-flash-image" \
           "GOOGLE_CLOUD_PROJECT: $PROJECT_ID" \
           "VERTEX_LOCATION: eu" \
+          "APP_VERSION: \"$$APP_VERSION\"" \
+          "APP_COMMIT: \"$$APP_COMMIT\"" \
           > "$$ENV_FILE"
         gcloud run deploy ${_API_SERVICE} \
           --project="$PROJECT_ID" --image="$$IMAGE" --region="${_RUN_REGION}" \
@@ -202,6 +227,14 @@ steps:
         [ "$$admin" = "401" ] || echo "⚠️ routes admin : HTTP $$admin (401 attendu)"
         [ "$$web" = "200" ] || echo "⚠️ front : HTTP $$web"
         [ "$$api" = "200" ] || { echo "❌ API en échec"; exit 1; }
+        # Version servie par l'API : avertissement seulement si elle diffère de celle construite.
+        . /workspace/build-info.env
+        sante=$$(curl -s --max-time 20 "${_API_PUBLIC_URL}/api/health" || true)
+        echo "Version attendue $$APP_VERSION ($$APP_COMMIT) · /api/health : $$sante"
+        case "$$sante" in
+          *"\"version\":\"$$APP_VERSION\""*) ;;
+          *) echo "⚠️ /api/health ne renvoie pas la version $$APP_VERSION" ;;
+        esac
     waitFor: ["migrate", "cron-jobs-image"]  # un échec ne doit plus annuler la mise à jour des jobs
 
   - id: ensure-warm
