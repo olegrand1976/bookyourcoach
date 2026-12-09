@@ -280,11 +280,16 @@
           </div>
         </div>
       </div>
+
+      <!-- Rapports de prestations reçus des clubs (fichier tel qu'envoyé) -->
+      <PrestationReportsReceived class="mt-8" />
     </div>
   </div>
 </template>
 
 <script setup>
+import PrestationReportsReceived from '@/components/teacher/PrestationReportsReceived.vue'
+
 definePageMeta({
   middleware: ['auth']
 })
