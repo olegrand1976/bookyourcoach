@@ -21,6 +21,9 @@ Route::get('/health', function () {
     return response()->json([
         'status' => 'ok',
         'timestamp' => now()->toDateTimeString(),
+        // Version (fichier VERSION) et commit court du déploiement : rien de sensible.
+        'version' => config('app.version'),
+        'commit' => config('app.commit'),
     ], 200);
 });
 
