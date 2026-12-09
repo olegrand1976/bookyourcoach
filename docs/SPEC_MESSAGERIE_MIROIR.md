@@ -13,6 +13,10 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
   `imap.mail.ovh.net:993`, identifiant = adresse complète ; source : guides OVHcloud « MX Plan — configurer un logiciel
   de messagerie »). Serveur, port et liste des serveurs acceptés sont réglables (`config/bookyourcoach.php`,
   section `mailbox`).
+- **Boîtes OVH Email Pro** (constat du 09/12/2026 : info@activibe.be en est une) : elles sont hébergées sur des serveurs
+  Exchange d'OVH, `pro1.mail.ovh.net`, `pro2.mail.ovh.net` ou `pro3.mail.ovh.net` (IMAP 993 SSL/TLS ; envoi SMTP 587
+  STARTTLS pour L3), indiqué dans l'espace client OVH. Sur `ssl0.ovh.net`, le compte est refusé (« identifiant ou mot de
+  passe refusé »). Les trois serveurs sont dans la liste acceptée par défaut.
 - **La boîte reste la source de vérité du contenu.** activibe garde une copie en lecture de la boîte de réception
   (INBOX) et, à partir de L2, le métier que la boîte ne connaît pas (statut, attribution, rattachement à un élève ou à
   un cours).
