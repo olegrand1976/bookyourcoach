@@ -146,6 +146,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinutes(10, 15)->by('club-closure:' . optional($request->user())->id);
         });
 
+        // Validation / dévalidation d'un mois de paie : même confirmation forte que les congés.
+        RateLimiter::for('club-payroll-validation', function (Request $request) {
+            return Limit::perMinutes(10, 15)->by('club-payroll-validation:' . optional($request->user())->id);
+        });
+
         // Boîte e-mail commune : connexion / déconnexion confirmées par un secret (même
         // plafond que les congés), synchro à la demande et pièces jointes lues dans la boîte.
         RateLimiter::for('club-mailbox', function (Request $request) {

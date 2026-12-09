@@ -25,7 +25,7 @@ Vue d’ensemble de la documentation du projet.
 - **Cours restants (abonnements) :** [SUBSCRIPTION_REMAINING_LESSONS.md](SUBSCRIPTION_REMAINING_LESSONS.md) — Métriques `remaining_consumed` / `remaining_bookable`, recalcul, limites collectif.
 - **Auth / CORS :** [AUTH_SOLUTION.md](AUTH_SOLUTION.md), [config CORS](../config/cors.php)
 - **Veille planning et génération des séries :** [VEILLE_PLANNING.md](VEILLE_PLANNING.md) — Règles de génération/prolongation, contrôle de la veille, remise en état (incident du 12/11/2026).
-- **Paie club :** [CONTROLE_PAIE_CLUB_2026-12-09.md](CONTROLE_PAIE_CLUB_2026-12-09.md) — Règles de calcul, anomalies corrigées, points ouverts, vérifications sur les données réelles.
+- **Paie club :** [CONTROLE_PAIE_CLUB_2026-12-09.md](CONTROLE_PAIE_CLUB_2026-12-09.md) — Règles de calcul, anomalies corrigées, points ouverts, vérifications sur les données réelles, mois validé (instantané figé, Q378).
 - **Messagerie miroir (boîte e-mail commune du club, OVH en IMAP) :** [SPEC_MESSAGERIE_MIROIR.md](SPEC_MESSAGERIE_MIROIR.md) — Lots L1 (lecture) à L4, modèle de données, sécurité, RGPD, limites IMAP, planification.
 - **Double authentification (club / admin) :** [TWO_FACTOR_AUTH.md](TWO_FACTOR_AUTH.md)
 - **Intégrations :** [Google Calendar](GOOGLE_CALENDAR_INTEGRATION.md), [calendrier étudiant](student-calendar-integration.md)
