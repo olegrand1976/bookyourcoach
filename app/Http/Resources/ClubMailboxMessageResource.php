@@ -21,7 +21,7 @@ class ClubMailboxMessageResource extends ClubMailboxMessageSummaryResource
         $html = app(MailHtmlSanitizer::class)->sanitize($this->body_html);
         $lesson = $this->relationLoaded('lesson') ? $this->lesson : null;
 
-        return parent::toArray($request) + [
+        return array_merge(parent::toArray($request), [
             'to' => $this->to_addresses ?? [],
             'cc' => $this->cc_addresses ?? [],
             'reply_to' => $this->reply_to_addresses ?? [],
@@ -47,6 +47,6 @@ class ClubMailboxMessageResource extends ClubMailboxMessageSummaryResource
             'sent' => $this->relationLoaded('sentMessages')
                 ? $this->sentMessages->sortByDesc('sent_at')->values()->map(fn (ClubMailboxSentMessage $s) => (new ClubMailboxSentMessageResource($s))->resolve($request))->all()
                 : [],
-        ];
+        ]);
     }
 }

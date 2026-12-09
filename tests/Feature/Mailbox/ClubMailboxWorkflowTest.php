@@ -138,7 +138,8 @@ class ClubMailboxWorkflowTest extends TestCase
         $this->patchJson("/api/club/mailbox/messages/{$message->id}", ['student_id' => $student->id, 'lesson_id' => $lesson->id])
             ->assertOk()
             ->assertJsonPath('data.student.id', $student->id)
-            ->assertJsonPath('data.lesson.id', $lesson->id);
+            ->assertJsonPath('data.lesson.id', $lesson->id)
+            ->assertJsonPath('data.lesson.label', fn ($label) => is_string($label) && $label !== '');
 
         $this->getJson('/api/club/mailbox/messages?linked=1')->assertOk()->assertJsonPath('data.total', 1);
     }
