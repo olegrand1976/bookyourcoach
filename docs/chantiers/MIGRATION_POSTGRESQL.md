@@ -138,11 +138,11 @@ suite (1 458 tests) n'a jamais tourné sur MySQL, le moteur de la prod. Choix :
 Suite PHPUnit complète (`scripts/direct/ci.sh <commit> --db tous --mesure`, ThinkPad, MySQL 8.0 et PostgreSQL 15 sur
 tmpfs) :
 
-| Moteur | Avant les correctifs (`origin/main` + outils) | Après (cette PR) | Durée |
+| Moteur | Avant les correctifs (`origin/main` e3234402e + outils) | Après (cette PR, sur `origin/main` 284925640 avec la messagerie) | Durée |
 |---|---|---|---|
-| SQLite (`direct-ci`) | 1 458 tests, **0 rouge** | 1 467 tests (+ 9 tests de parité), **0 rouge** | ≈ 3 min |
-| MySQL 8.0 (`direct-ci-mysql`) | 1 458 tests, **46 rouges** | 1 467 tests, **46 rouges** (les mêmes) | ≈ 6 min |
-| PostgreSQL 15 (`direct-ci-pgsql`) | 1 458 tests, **163 rouges** | 1 467 tests, **47 rouges** : les 46 de MySQL + 1 propre à PostgreSQL | ≈ 4 min |
+| SQLite (`direct-ci`) | 1 458 tests, **0 rouge** | 1 492 tests (+ 9 tests de parité, + messagerie), **0 rouge** | ≈ 3 min 30 |
+| MySQL 8.0 (`direct-ci-mysql`) | 1 458 tests, **46 rouges** | 1 492 tests, **46 rouges** (les mêmes) | ≈ 5 min |
+| PostgreSQL 15 (`direct-ci-pgsql`) | 1 458 tests, **163 rouges** | 1 492 tests, **48 rouges** : les 46 de MySQL + 2 propres à PostgreSQL | ≈ 4 min |
 
 **Les 46 rouges communs à MySQL et PostgreSQL** ne viennent pas du moteur cible : la suite n'avait jamais tourné que sur
 SQLite, dont le schéma (branches `sqlite` des migrations) est plus permissif que celui de la prod :
@@ -157,12 +157,15 @@ SQLite, dont le schéma (branches `sqlite` des migrations) est plus permissif qu
 C'est un premier résultat utile : la prod (MySQL) n'était pas couverte par la CI. À corriger au lot 3 (fabriques et
 données de test), sans toucher au code de l'application.
 
-**Le rouge propre à PostgreSQL** :
+**Les 2 rouges propres à PostgreSQL** (même cause) :
 
-- `TwoFactorTest::a_verification_in_progress_on_the_same_challenge_makes_the_other_wait_then_fail_cleanly` : verrou du
-  magasin de cache `database` pris deux fois dans la transaction du test ; l'INSERT refusé annule la transaction sur
-  PostgreSQL (MySQL continue). En prod le cache est sur Redis (`CACHE_STORE: redis`) : propre à l'environnement de
-  test, à traiter au lot 3.
+- `TwoFactorTest::a_verification_in_progress_on_the_same_challenge_makes_the_other_wait_then_fail_cleanly` ;
+- `Mailbox\ClubMailboxTest::overlapping_passes_are_prevented_by_a_lock` (messagerie, fusionnée pendant ce lot).
+
+Verrou du magasin de cache `database` pris deux fois dans la transaction du test : l'INSERT refusé annule la
+transaction sur PostgreSQL (MySQL continue). En prod le cache est sur Redis (`CACHE_STORE: redis`) : propre à
+l'environnement de test, à traiter au lot 3 (magasin de cache des tests). La migration de la messagerie, absente du
+schéma de base, passe sur PostgreSQL après son chargement.
 
 **Corrigés par ce lot** : 116 des 117 rouges propres à PostgreSQL d'avant : `strftime` appelé hors SQLite (branche
 « sinon » pensée pour SQLite) dans `LegacyRecurringSlotService` (17), `TIMEDIFF`/`TIME_TO_SEC` (12), `TIME(x)` (erreur
