@@ -307,6 +307,8 @@ class ClubPayrollController extends Controller
                 'data' => [
                     'report' => $report,
                     'statistics' => $stats,
+                    'unassigned_subscriptions' => $this->commissionCalculationService
+                        ->unassignedSubscriptionPayments($year, $month, $clubId),
                     'period' => [
                         'year' => $year,
                         'month' => $month,
@@ -931,6 +933,12 @@ class ClubPayrollController extends Controller
         // Total payé ce mois-ci = total à payer (les reports en sont déjà exclus).
         $totalPaye = $totalAPayer;
 
+        // Paiements d'abonnement comptés dans la paie d'aucun enseignant (pas d'enseignant, aucun cours
+        // relié) : signalés au club, jamais attribués automatiquement (décision du 09/12/2026).
+        $unassigned = $clubId !== null
+            ? $this->commissionCalculationService->unassignedSubscriptionPayments($year, $month, $clubId)
+            : [];
+
         $vhRounded = $totalMinutesCours > 0 ? round($totalMinutesCours / 60.0, 2) : 0.0;
         $vhHuman = CommissionCalculationService::formatTotalMinutesAsFrenchHourLabel($totalMinutesCours);
         $attenteHuman = CommissionCalculationService::formatTotalMinutesAsFrenchHourLabel($totalMinutesAttente);
@@ -952,6 +960,8 @@ class ClubPayrollController extends Controller
                 : '0 h',
             'report_mois_suivant' => round($reportMoisSuivant, 2), // Négatif
             'total_paye' => round($totalPaye, 2),
+            'abonnements_sans_enseignant' => count($unassigned),
+            'montant_abonnements_sans_enseignant' => round(array_sum(array_column($unassigned, 'montant')), 2),
         ];
     }
 }

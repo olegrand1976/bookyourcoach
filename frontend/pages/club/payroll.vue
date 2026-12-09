@@ -75,6 +75,13 @@
                   <div v-if="report.generated_at" class="text-xs text-gray-500">
                     Généré le {{ formatDate(report.generated_at) }}
                   </div>
+                  <div
+                    v-if="unassignedSubscriptionsCount(report.statistics) > 0"
+                    class="text-xs font-medium text-amber-700"
+                    :title="unassignedSubscriptionsWarning(unassignedSubscriptionsCount(report.statistics)) || ''"
+                  >
+                    ⚠ {{ unassignedSubscriptionsCount(report.statistics) }} abonnement(s) sans enseignant
+                  </div>
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                   {{ report.teachers_count }}
@@ -154,6 +161,35 @@
               </p>
             </div>
           </div>
+        </div>
+
+        <!-- Abonnements comptés dans la paie d'aucun enseignant (signalés, jamais attribués automatiquement) -->
+        <div
+          v-if="unassignedSubscriptionsWarning(selectedUnassignedSubscriptions.length)"
+          class="bg-amber-50 border-l-4 border-amber-500 rounded-lg shadow p-4"
+          data-testid="payroll-unassigned-subscriptions"
+        >
+          <p class="text-sm font-semibold text-amber-900">
+            {{ unassignedSubscriptionsWarning(selectedUnassignedSubscriptions.length) }}
+          </p>
+          <p class="text-xs text-amber-800 mt-1">
+            Payés ce mois-ci, sans enseignant ni cours relié : leur montant n'entre dans aucun total ci-dessous.
+          </p>
+          <ul class="mt-3 divide-y divide-amber-200 text-sm">
+            <li
+              v-for="row in selectedUnassignedSubscriptions"
+              :key="row.subscription_instance_id"
+              class="py-2 flex flex-wrap items-center gap-x-4 gap-y-1"
+            >
+              <span class="font-medium text-gray-900">{{ row.formule }}</span>
+              <span class="text-gray-700">{{ row.students }}</span>
+              <span class="text-gray-600">{{ formatYmdFr(row.date_paiement) }}</span>
+              <span class="font-semibold text-gray-900 tabular-nums">{{ formatCurrency(row.montant || 0) }}</span>
+              <NuxtLink :to="unassignedSubscriptionLink(row)" class="text-blue-700 hover:text-blue-900 underline">
+                Ouvrir l'abonnement
+              </NuxtLink>
+            </li>
+          </ul>
         </div>
 
         <!-- Statistiques principales -->
@@ -567,6 +603,11 @@ import {
   formatDayWaitingSharePercent,
   formatPayrollWaitingSharePercent,
   sortPayrollReportTeachersEntries,
+  unassignedSubscriptionsCount,
+  unassignedSubscriptionsWarning,
+  unassignedSubscriptionLink,
+  formatYmdFr,
+  type UnassignedSubscriptionPayment,
 } from '@/utils/payrollPeriod'
 
 console.log('📊 [PAYROLL] Page chargée')
@@ -588,6 +629,9 @@ const error = ref<string | null>(null)
 const reports = ref<any[]>([])
 const selectedReport = ref<any>(null)
 const selectedReportDetails = ref<any>(null)
+const selectedUnassignedSubscriptions = computed(
+  (): UnassignedSubscriptionPayment[] => selectedReportDetails.value?.unassigned_subscriptions ?? []
+)
 const showGenerateModal = ref(false)
 const generating = ref(false)
 const showEditModal = ref(false)

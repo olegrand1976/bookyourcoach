@@ -187,6 +187,56 @@ class CommissionCalculationService
     }
 
     /**
+     * Paiements d'abonnement du mois que la paie ignore faute d'enseignant : aucun cours relié et
+     * pas de teacher_id sur l'abonnement (mêmes filtres que la partie 1 du rapport). Lecture seule :
+     * rien n'est attribué automatiquement, le club choisit lui-même l'enseignant (décision du 09/12/2026).
+     *
+     * @return array<int, array{subscription_instance_id: int, subscription_number: ?string, formule: string, students: string, date_paiement: ?string, montant: float}>
+     */
+    public function unassignedSubscriptionPayments(int $year, int $month, ?int $clubId): array
+    {
+        $startDate = Carbon::create($year, $month, 1)->startOfMonth();
+        $endDate = Carbon::create($year, $month, 1)->endOfMonth();
+
+        $query = SubscriptionInstance::query()
+            ->whereBetween('date_paiement', [$startDate, $endDate])
+            ->whereNotNull('montant')
+            ->where('montant', '>', 0)
+            ->whereIn('status', ['active', 'completed'])
+            ->whereNull('teacher_id')
+            ->whereDoesntHave('lessons')
+            ->with(['subscription.template', 'students.user'])
+            ->orderBy('date_paiement')
+            ->orderBy('id');
+
+        if ($clubId !== null) {
+            $query->whereHas('subscription', fn ($q) => $q->where('club_id', $clubId));
+        }
+
+        return $query->get()->map(function (SubscriptionInstance $instance) {
+            $subscription = $instance->subscription;
+            $number = $subscription?->subscription_number;
+            $model = $subscription?->template?->model_number;
+            $formule = trim(($number ? 'Abonnement '.$number : 'Abonnement').($model ? ' · modèle '.$model : ''));
+            $students = $instance->students
+                ->map(fn ($student) => $this->formatPayrollSingleStudentDisplayName($student))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            return [
+                'subscription_instance_id' => (int) $instance->id,
+                'subscription_number' => $number,
+                'formule' => $formule,
+                'students' => $students !== [] ? implode(', ', $students) : '(Aucun élève)',
+                'date_paiement' => $instance->date_paiement ? Carbon::parse($instance->date_paiement)->format('Y-m-d') : null,
+                'montant' => round((float) $instance->montant, 2),
+            ];
+        })->values()->all();
+    }
+
+    /**
      * Cours donnés dans le mois (début du cours dans le mois) mais réglés plus tard (date_paiement
      * postérieure au mois, action « reporter ») : montant de paie calculé comme dans le rapport.
      * Ces cours sont déjà absents du « total à payer » du mois.

@@ -119,6 +119,20 @@ class PayrollDiagnosticCommand extends Command
             $waitingThreshold
         ));
 
+        $unassigned = $commissionService->unassignedSubscriptionPayments($year, $month, $clubId);
+        if ($unassigned !== []) {
+            $this->warn('Abonnements comptés dans la paie d\'aucun enseignant (à attribuer par le club) :');
+            $this->table(
+                ['Abonnement (instance)', 'Formule', 'Date paiement', 'Montant (€)'],
+                array_map(fn (array $row) => [
+                    (string) $row['subscription_instance_id'],
+                    $row['formule'],
+                    (string) $row['date_paiement'],
+                    number_format($row['montant'], 2, ',', ' '),
+                ], $unassigned)
+            );
+        }
+
         return self::SUCCESS;
     }
 
@@ -188,7 +202,12 @@ class PayrollDiagnosticCommand extends Command
 
         $overlaps = $this->overlappingLessons($commissionService->payrollLessonsQuery($start, $end, $clubId)->get());
 
+        // Abonnements payés dans le mois, sans enseignant ni cours relié : payés à personne
+        // (signalés au club, jamais attribués automatiquement).
+        $unassigned = collect($commissionService->unassignedSubscriptionPayments($year, $month, $clubId));
+
         return [
+            ['Abonnements payés sans enseignant ni cours relié (payés à personne)', (string) $unassigned->count(), number_format((float) $unassigned->sum('montant'), 2, ',', ' ')],
             ['Attentes entre cours payées', (string) $gaps->count(), number_format((float) $gaps->sum('amount'), 2, ',', ' ')],
             ["… dont attentes > {$waitingThreshold} min", (string) $longGaps->count(), number_format((float) $longGaps->sum('amount'), 2, ',', ' ')],
             ['Attentes payées pendant un cours cédé (remplacement)', (string) $replacementHoleCount, number_format($replacementHoleAmount, 2, ',', ' ')],

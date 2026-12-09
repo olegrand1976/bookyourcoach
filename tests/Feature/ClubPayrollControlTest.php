@@ -6,6 +6,7 @@ use App\Models\Club;
 use App\Models\ClubClosureDay;
 use App\Models\CourseType;
 use App\Models\Lesson;
+use App\Models\Student;
 use App\Models\Subscription;
 use App\Models\SubscriptionInstance;
 use App\Models\Teacher;
@@ -72,10 +73,10 @@ class ClubPayrollControlTest extends TestCase
         ], $attrs));
     }
 
-    private function subscriptionInstance(array $attrs = []): SubscriptionInstance
+    private function subscriptionInstance(array $attrs = [], ?Club $club = null): SubscriptionInstance
     {
         $subscription = Subscription::create([
-            'club_id' => $this->club->id,
+            'club_id' => ($club ?? $this->club)->id,
             'name' => 'Carnet fictif',
             'total_lessons' => 10,
             'price' => 200.00,
@@ -283,5 +284,82 @@ class ClubPayrollControlTest extends TestCase
             ->expectsOutputToContain('club #'.$this->club->id)
             ->expectsOutputToContain('total 30.00')
             ->assertExitCode(0);
+    }
+
+    /**
+     * A8 — Abonnement payé sans enseignant ni cours relié : payé à personne, et le club ne le voyait
+     * pas. Décision du 09/12/2026 : le signaler au club, ne jamais attribuer d'enseignant
+     * automatiquement.
+     */
+    #[Test]
+    public function a8_abonnement_sans_enseignant_signale_au_club_et_paye_a_personne(): void
+    {
+        $this->lesson('2025-11-10 10:00:00', '2025-11-10 11:00:00');
+
+        $unassigned = $this->subscriptionInstance(['teacher_id' => null, 'montant' => 120.00, 'date_paiement' => '2025-11-04']);
+        $student = Student::factory()->create([
+            'user_id' => User::factory()->create(['role' => 'student', 'name' => 'Élève Fictif'])->id,
+            'club_id' => $this->club->id,
+        ]);
+        $unassigned->students()->attach($student->id);
+
+        // Non signalés : abonnement avec enseignant, abonnement sans enseignant mais avec un cours relié.
+        $this->subscriptionInstance(['montant' => 80.00]);
+        $withLesson = $this->subscriptionInstance(['teacher_id' => null, 'montant' => 90.00]);
+        $withLesson->lessons()->attach($this->lesson('2025-11-12 10:00:00', '2025-11-12 11:00:00')->id);
+
+        $response = $this->actingAs($this->clubUser, 'sanctum')->getJson('/api/club/payroll/reports/2025/11');
+        $response->assertOk();
+
+        $rows = $response->json('data.unassigned_subscriptions');
+        $this->assertCount(1, $rows);
+        $this->assertSame($unassigned->id, $rows[0]['subscription_instance_id']);
+        $this->assertSame('Élève Fictif', $rows[0]['students']);
+        $this->assertSame('2025-11-04', $rows[0]['date_paiement']);
+        $this->assertEquals(120.0, $rows[0]['montant']);
+        $this->assertStringStartsWith('Abonnement', $rows[0]['formule']);
+        $this->assertSame(1, $response->json('data.statistics.abonnements_sans_enseignant'));
+        $this->assertEquals(120.0, $response->json('data.statistics.montant_abonnements_sans_enseignant'));
+
+        // Payé à personne : 30 € de cours + 30 € de cours relié + 80 € de carnet avec enseignant.
+        $this->assertEquals(140.0, $response->json('data.statistics.total_a_payer'));
+
+        // Indicateur sur la liste des mois.
+        $list = $this->actingAs($this->clubUser, 'sanctum')->getJson('/api/club/payroll/reports');
+        $list->assertOk();
+        $november = collect($list->json('data'))->first(fn ($r) => $r['year'] === 2025 && $r['month'] === 11);
+        $this->assertSame(1, $november['statistics']['abonnements_sans_enseignant']);
+
+        // Rien n'est attribué automatiquement.
+        $this->assertNull($unassigned->fresh()->teacher_id);
+        $this->assertNull($withLesson->fresh()->teacher_id);
+
+        $this->artisan('payroll:diagnose', ['year' => 2025, 'month' => 11, '--club' => $this->club->id])
+            ->expectsOutputToContain('payés à personne')
+            ->assertExitCode(0);
+        $this->assertNull($unassigned->fresh()->teacher_id);
+    }
+
+    /**
+     * A8 — Cloisonnement : un club ne voit jamais les abonnements sans enseignant d'un autre club.
+     */
+    #[Test]
+    public function a8_abonnements_sans_enseignant_cloisonnes_par_club(): void
+    {
+        $otherClub = Club::factory()->create(['name' => 'Autre club fictif']);
+        $otherClubUser = User::factory()->create(['role' => 'club']);
+        $otherClub->users()->attach($otherClubUser->id, ['is_admin' => true, 'role' => 'admin']);
+
+        $mine = $this->subscriptionInstance(['teacher_id' => null, 'montant' => 50.00]);
+        $theirs = $this->subscriptionInstance(['teacher_id' => null, 'montant' => 70.00], $otherClub);
+
+        $response = $this->actingAs($this->clubUser, 'sanctum')->getJson('/api/club/payroll/reports/2025/11');
+        $response->assertOk();
+        $this->assertSame([$mine->id], array_column($response->json('data.unassigned_subscriptions'), 'subscription_instance_id'));
+        $this->assertEquals(50.0, $response->json('data.statistics.montant_abonnements_sans_enseignant'));
+
+        $other = $this->actingAs($otherClubUser, 'sanctum')->getJson('/api/club/payroll/reports/2025/11');
+        $other->assertOk();
+        $this->assertSame([$theirs->id], array_column($other->json('data.unassigned_subscriptions'), 'subscription_instance_id'));
     }
 }

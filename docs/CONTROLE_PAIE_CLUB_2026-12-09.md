@@ -115,6 +115,45 @@ Les exemples sont fictifs et reproduits par `tests/Feature/ClubPayrollControlTes
 - Avant : `frontend/pages/club/payroll.vue:253` affichait `total_paye || total_a_payer` : un total payé de 0 € affichait le
   total à payer. Corrigé (`??`). La tuile « Report mois suivant » précise que ces cours sont déjà hors du total.
 
+### A8 — Abonnements payés à personne, sans que le club le voie
+
+- Constat en production (relevé en lecture seule du 9 décembre 2026, un club) : le calcul journalise « Abonnement N
+  sans enseignant assigné, ignoré dans le rapport de paie » pour 9 abonnements, payés entre février et décembre 2026.
+  Ils n'ont pas d'enseignant (`subscription_instances.teacher_id` vide) et aucun cours relié : leur montant n'entre dans
+  la paie d'aucun enseignant, et l'écran n'en disait rien (`CommissionCalculationService::computePayrollReport`,
+  partie 1, `Log::warning` puis `continue`).
+- Décision d'Olivier du 9 décembre 2026 : **ne jamais attribuer d'enseignant automatiquement** ; le signaler au club, qui
+  corrige lui-même.
+- Correction :
+  - `CommissionCalculationService::unassignedSubscriptionPayments` liste, pour un mois et un club, les abonnements payés
+    (montant > 0, actifs ou terminés) sans enseignant ni cours relié : abonnement, formule, élève(s), date de paiement,
+    montant non compté. Lecture seule, filtrée par `club_id` ;
+  - API : `GET /club/payroll/reports/{année}/{mois}` renvoie `unassigned_subscriptions` ; les statistiques de chaque mois
+    (liste des rapports comprise) portent `abonnements_sans_enseignant` et `montant_abonnements_sans_enseignant` ;
+  - écran « Paie » : bandeau dans le mois concerné (« N abonnements ne sont comptés dans la paie d'aucun enseignant :
+    attribuez-leur un enseignant »), une ligne par abonnement avec un lien vers sa fiche
+    (`/club/subscriptions?instance=<id>`), et un indicateur dans la liste des mois ;
+  - `payroll:diagnose --club=<id>` : ligne « Abonnements payés sans enseignant ni cours relié » dans les cas sensibles,
+    et tableau de ces abonnements.
+- **Écran d'attribution manquant** : aucun écran ne permet aujourd'hui au club de choisir l'enseignant d'un abonnement
+  (`SubscriptionController::updateInstance` n'accepte pas `teacher_id`, la modale d'édition de `club/subscriptions.vue`
+  n'a pas ce champ ; `teacher_id` n'est rempli par aucun écran). La seule voie actuelle est de relier un cours à
+  l'abonnement (la paie passe alors par le cours). Proposition la plus simple : un champ « Enseignant (paie) » dans la
+  modale d'édition de l'abonnement, limité aux enseignants rattachés au club (`club_teachers`), enregistré par
+  `updateInstance` avec ce contrôle de cloisonnement. Non fait ici, en attente d'accord.
+- Tests : `a8_abonnement_sans_enseignant_signale_au_club_et_paye_a_personne` (listé, payé à personne, rien n'est
+  attribué), `a8_abonnements_sans_enseignant_cloisonnes_par_club` (aucune fuite entre clubs),
+  `frontend/tests/unit/payrollUnassignedSubscriptions.test.ts` (bandeau, indicateur, lien).
+
+### Relevé de l'écran avant correction (production, 9 décembre 2026)
+
+Relevé de l'écran « Paie » conservé hors dépôt pour comparer après déploiement :
+
+- « Report mois suivant » vaut 0 € tous les mois : aucun cours n'avait de `date_paiement` le mois suivant, A1 n'a donc
+  pas encore faussé les totaux affichés ; il les aurait faussés dès la première validation ou le premier report.
+- La somme des fenêtres « Modifier les paiements » diffère fortement du rapport (mai 2026 : 3 420 € contre 1 146 €), ce
+  qui confirme A2.
+
 ### Ce qui était déjà correct
 
 - Remplacements : le cours accepté est payé au remplaçant, à son tarif (test de non-régression
@@ -153,8 +192,9 @@ Les exemples sont fictifs et reproduits par `tests/Feature/ClubPayrollControlTes
 
 ## 5. Vérifications à faire sur les données réelles (lecture seule)
 
-Aucune donnée de production n'a été lue pour ce contrôle. Commandes à lancer par Olivier, en lecture seule, après
-déploiement (le diagnostic n'écrit rien) :
+L'analyse du code n'a lu aucune donnée de production ; les constats de production cités en A8 viennent d'un relevé
+en lecture seule fait à part le 9 décembre 2026. Commandes à lancer par Olivier, en lecture seule, après déploiement
+(le diagnostic n'écrit rien) :
 
 ```bash
 # Rapport et cas sensibles d'un mois, périmètre de l'écran du club
@@ -167,7 +207,8 @@ php artisan payroll:generate --year=2026 --month=11 --club=<id du club> --output
 
 Lignes du diagnostic à lire : « Attentes entre cours payées » et « … dont attentes > 60 min » (Q377), « Attentes payées
 pendant un cours cédé » (Q377), « Annulations tardives non payées » (Q376), « Paires de cours qui se chevauchent » (A3),
-« Prépaiements carnet comptés en entier » (Q378), « Cours payés sans tarif horaire », « Cours du mois reportés ».
+« Prépaiements carnet comptés en entier » (Q378), « Cours payés sans tarif horaire », « Cours du mois reportés »,
+« Abonnements payés sans enseignant ni cours relié » (A8, suivie du tableau de ces abonnements).
 
 Requêtes SQL en lecture seule (MySQL) pour mesurer l'effet d'A1 et d'A3 avant correction :
 
