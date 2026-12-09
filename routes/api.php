@@ -188,6 +188,7 @@ Route::middleware(['auth:sanctum', 'student', 'active.student'])->prefix('studen
     Route::get('/closure-days', [App\Http\Controllers\Api\Student\DashboardController::class, 'closureDays']);
     Route::get('/bookings', [App\Http\Controllers\Api\Student\DashboardController::class, 'getBookings']);
     Route::post('/bookings', [App\Http\Controllers\Api\Student\DashboardController::class, 'createBooking']);
+    Route::get('/bookings/{id}/cancellation-policy', [App\Http\Controllers\Api\Student\DashboardController::class, 'cancellationPolicy']);
     Route::match(['put', 'post'], '/bookings/{id}/cancel', [App\Http\Controllers\Api\Student\DashboardController::class, 'cancelBooking']);
     Route::post('/bookings/{id}/cancellation-certificate/resubmit', [App\Http\Controllers\Api\Student\DashboardController::class, 'resubmitCancellationCertificate']);
     

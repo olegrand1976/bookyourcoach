@@ -310,6 +310,7 @@
 </template>
 
 <script setup>
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   getCancellationSubscriptionImpact,
   getCancellationSubscriptionImpactClass,
@@ -674,6 +675,9 @@ const loadCalendarEvents = async () => {
           title: scopeLabel(lesson),
           start: lesson.start_time,
           end: lesson.end_time,
+          // Noms attendus par canStudentCancelLesson et CancelLessonModal
+          start_time: lesson.start_time,
+          end_time: lesson.end_time,
           teacher: lesson.teacher,
           location: lesson.location,
           price: lesson.price,
