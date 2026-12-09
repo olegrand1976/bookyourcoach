@@ -4,6 +4,14 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.1.1] — 2026-12-09
+
+### Infrastructure
+- **Chantier PostgreSQL, lot 1** (#59) : CI sur trois moteurs (`scripts/direct/ci.sh --db sqlite|mysql|pgsql|tous`,
+  statuts `direct-ci`, `direct-ci-mysql`, `direct-ci-pgsql` ; seul `direct-ci` est exigé), schéma PostgreSQL de base
+  (`database/schema/pgsql-schema.sql`), `App\Support\Sql` (fonctions de date par moteur, SQL MySQL inchangé),
+  recherches en `whereLike`. Plan : `docs/chantiers/MIGRATION_POSTGRESQL.md`. Aucun changement visible.
+
 ## [2.1.0] — 2026-12-09
 
 ### Ajouté
