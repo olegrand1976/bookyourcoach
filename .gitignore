@@ -141,3 +141,7 @@ playwright-report/
 # Arbres de travail isolés et réglages locaux de Claude Code
 .claude/worktrees/
 .claude/settings.local.json
+
+# Version et commit écrits par Cloud Build (étape build-info de infra/gcp/cloudbuild-prod.yaml)
+/build-info.env
+/frontend/build-info.json

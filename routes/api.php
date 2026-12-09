@@ -21,6 +21,9 @@ Route::get('/health', function () {
     return response()->json([
         'status' => 'ok',
         'timestamp' => now()->toDateTimeString(),
+        // Version (fichier VERSION) et commit court du déploiement : rien de sensible.
+        'version' => config('app.version'),
+        'commit' => config('app.commit'),
     ], 200);
 });
 
@@ -155,6 +158,9 @@ Route::middleware(['auth:sanctum', '2fa', 'teacher'])->prefix('teacher')->group(
     Route::get('/clubs', [App\Http\Controllers\Api\TeacherController::class, 'getClubs']); // Liste des clubs
     Route::get('/closure-days', [App\Http\Controllers\Api\TeacherController::class, 'closureDays']);
     Route::get('/earnings', [App\Http\Controllers\Api\TeacherController::class, 'getEarnings']); // Revenus de l'enseignant
+    // Rapports de prestations reçus des clubs (fichier tel qu'envoyé)
+    Route::get('/prestation-reports', [App\Http\Controllers\Api\TeacherPrestationReportController::class, 'index']);
+    Route::get('/prestation-reports/{id}/download', [App\Http\Controllers\Api\TeacherPrestationReportController::class, 'download'])->whereNumber('id');
     
     // Notifications
     Route::get('/notifications', [App\Http\Controllers\Api\NotificationController::class, 'index']);
@@ -426,6 +432,11 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
         Route::get('/reports/{year}/{month}/teachers/{teacherId}/payments', [App\Http\Controllers\Api\ClubPayrollController::class, 'getTeacherPaymentsDetails']);
         Route::put('/reports/{year}/{month}/teachers/{teacherId}/payments', [App\Http\Controllers\Api\ClubPayrollController::class, 'updatePayments']);
         Route::get('/export/{year}/{month}/csv', [App\Http\Controllers\Api\ClubPayrollController::class, 'exportCsv']);
+        // Rapports de prestations à contrôler (xlsx par enseignant, zip du mois, envoi par e-mail)
+        Route::get('/reports/{year}/{month}/prestations', [App\Http\Controllers\Api\ClubPayrollPrestationReportController::class, 'index']);
+        Route::get('/reports/{year}/{month}/prestations/zip', [App\Http\Controllers\Api\ClubPayrollPrestationReportController::class, 'downloadAll']);
+        Route::get('/reports/{year}/{month}/prestations/{teacherId}/xlsx', [App\Http\Controllers\Api\ClubPayrollPrestationReportController::class, 'download'])->whereNumber('teacherId');
+        Route::post('/reports/{year}/{month}/prestations/send', [App\Http\Controllers\Api\ClubPayrollPrestationReportController::class, 'send'])->middleware('throttle:30,1');
     });
 
     // Générateur de posts réseaux sociaux (Activibe CM)

@@ -1,0 +1,47 @@
+# Journal des versions
+
+Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté utilisateurs (mêmes changements, en mots
+simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
+« Versions » de [CLAUDE.md](CLAUDE.md).
+
+## [2.1.0] — 2026-12-09
+
+### Ajouté
+- **Version visible** : numéro `vX.Y.Z` dans l'en-tête de toutes les mises en page (club, enseignant, élève, admin,
+  connexion ; pied de page de l'accueil), commit court en infobulle, fenêtre « Nouveautés » au clic, pastille tant que
+  la dernière version n'a pas été consultée (localStorage `activibe-nouveautes-vues`). `/api/health` renvoie `version`
+  et `commit`. Cloud Build : étape `build-info` (fichier `VERSION` + `$SHORT_SHA` ou `_APP_COMMIT`), `APP_VERSION` /
+  `APP_COMMIT` sur le service API, `frontend/build-info.json` lu par `nuxt.config.ts` ; le contrôle de santé signale
+  une version servie différente.
+- **Remplacements** (#53) : commande `lesson-replacements:send-validation-reminders` (quotidienne, 08:15, en pause sur
+  Cloud Scheduler au déploiement) : relances J+1, J+3, J+7 des demandes `pending` dont le cours a eu lieu, aux deux
+  enseignants, un e-mail par enseignant et par club, responsables du club en copie à J+7 ; colonnes
+  `validation_reminders_count` et `last_validation_reminder_at`. Demandeur en copie de l'invitation ; bandeau
+  « Réponse à valider » sur le tableau de bord enseignant.
+- **Paie : mois validé** (#56) : validation d'un mois terminé (mot de passe ou 2FA), instantané figé en base
+  (`club_payroll_snapshots`, cloisonné par `club_id`), écritures refusées (409) sur un mois validé, comparaison avec le
+  calcul du jour, dévalidation avec motif et historique. `CommissionCalculationService::CALCULATION_VERSION`.
+- **Messagerie miroir, lot 1** (#57) : boîte e-mail commune du club recopiée en lecture (IMAP, `directorytree/imapengine`),
+  mot de passe chiffré, confirmation forte, `mailbox:sync` (incrémentale, idempotente, `--dry-run`), HTML assaini,
+  pièces jointes à la demande. Tâche `mailbox-sync` en pause sur Cloud Scheduler.
+
+- **Paie : rapports de prestations xlsx** (#61) : un fichier par enseignant et par mois (PhpSpreadsheet), même source
+  que l'écran « Paie » (instantané si le mois est validé), téléchargement unitaire ou zip, envoi par e-mail à contrôler
+  (journal `club_payroll_report_sends`, renvoi possible), section « Rapports de prestations reçus » côté enseignant.
+- **Messagerie : OVH Email Pro** (#62) : `pro1|pro2|pro3.mail.ovh.net` dans la liste fermée des serveurs IMAP.
+
+### Corrigé
+- **Annulation par l'élève** (#54) : le bouton « Annuler ce cours » ne s'affichait jamais dans le planning
+  (`start` vs `start_time`) ; délai réel lu via `GET /api/student/bookings/{id}/cancellation-policy` ; confirmation et
+  erreurs dans la fenêtre ; recherche du cours sur tout le foyer.
+- **Paie club** (#55) : anomalies A1 à A8 (reports comptés deux fois, total de « Modifier les paiements », attente entre
+  cours qui se chevauchent, jour de congé d'un cours reporté, mois tout en abonnements, filtre `--club` des commandes,
+  tuile « Total payé », abonnements payés sans enseignant signalés). Détail : `docs/CONTROLE_PAIE_CLUB_2026-12-09.md`.
+
+### Infrastructure
+- **Déploiement** (#58) : `/api/health` interrogé jusqu'à 8 fois (15 s d'écart) après la mise en ligne ; l'échec du
+  contrôle n'annule plus la mise à jour de l'image des jobs `bookyourcoach-cron-*`.
+
+## [2.0.0] — 2026-01-03
+
+Dernière version étiquetée avant la reprise de la numérotation (tag `v2.0.0`). Pas de journal détaillé.

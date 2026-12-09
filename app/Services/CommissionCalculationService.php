@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Support\Sql;
 use App\Models\ClubClosureDay;
 use App\Models\Lesson;
+use App\Models\LessonReplacement;
 use App\Models\SubscriptionInstance;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -420,6 +421,9 @@ class CommissionCalculationService
             $clubId
         );
 
+        // Remplacements acceptés : enseignant d'origine affiché sur la ligne du remplaçant (rapport de prestation).
+        $replacedTeacherByLesson = $includeLines ? $this->acceptedReplacementOriginalTeacherNames($lessons) : [];
+
         // Boucle sur chaque cours retenu
         foreach ($lessons as $lesson) {
             $teacherId = $lesson->teacher_id;
@@ -507,6 +511,13 @@ class CommissionCalculationService
                         'student_display' => $studentDisplay,
                         'amount' => round($commission, 2),
                         'notification' => $notification,
+                        // Champs descriptifs du rapport de prestation (aucun effet sur les montants).
+                        'lesson_id' => (int) $lesson->id,
+                        'start_time' => $start ? $start->format('H:i') : null,
+                        'end_time' => $lesson->end_time ? $lesson->end_time->format('H:i') : null,
+                        'course_type' => $lesson->courseType?->name,
+                        'hourly_rate' => $basis === 'hourly_profile' ? $this->resolveEffectiveHourlyRateForLesson($lesson) : null,
+                        'replaced_teacher_name' => $replacedTeacherByLesson[(int) $lesson->id] ?? null,
                     ];
                 }
             } catch (\Exception $e) {
@@ -952,11 +963,53 @@ class CommissionCalculationService
                             'student_display' => null,
                             'amount' => $amount,
                             'notification' => null,
+                            'start_time' => $gapStart->format('H:i'),
+                            'end_time' => $nextStart->format('H:i'),
+                            'hourly_rate' => round($euroPerHour, 2),
                         ];
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Cours repris par remplacement accepté : nom de l'enseignant d'origine, par id de cours.
+     * Seuls les remplacements dont le remplaçant donne encore le cours sont retenus.
+     *
+     * @param  Collection<int, Lesson>  $lessons
+     * @return array<int, string>
+     */
+    private function acceptedReplacementOriginalTeacherNames(Collection $lessons): array
+    {
+        $teacherByLesson = $lessons->mapWithKeys(fn (Lesson $l) => [(int) $l->id => (int) $l->teacher_id])->all();
+        if ($teacherByLesson === []) {
+            return [];
+        }
+
+        $names = [];
+        foreach (array_chunk(array_keys($teacherByLesson), 500) as $ids) {
+            LessonReplacement::query()
+                ->whereIn('lesson_id', $ids)
+                ->where('status', 'accepted')
+                ->with('originalTeacher.user')
+                ->orderBy('responded_at')
+                ->get()
+                ->each(function (LessonReplacement $replacement) use ($teacherByLesson, &$names) {
+                    $lessonId = (int) $replacement->lesson_id;
+                    if ((int) $replacement->replacement_teacher_id !== ($teacherByLesson[$lessonId] ?? 0)) {
+                        return;
+                    }
+                    $user = $replacement->originalTeacher?->user;
+                    $name = $user ? trim(($user->first_name ?? '').' '.($user->last_name ?? '')) : '';
+                    if ($name === '' && $user) {
+                        $name = (string) ($user->name ?? '');
+                    }
+                    $names[$lessonId] = $name !== '' ? $name : 'Enseignant #'.$replacement->original_teacher_id;
+                });
+        }
+
+        return $names;
     }
 
     /**

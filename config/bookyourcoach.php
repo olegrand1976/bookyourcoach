@@ -141,14 +141,16 @@ return [
     | La boîte reste la source de vérité ; activibe en garde une copie en lecture,
     | limitée dans le temps (retention_days, RGPD) et effacée à la déconnexion.
     | Serveur par défaut : OVH (MX Plan / Zimbra), IMAP sur SSL/TLS port 993 ;
-    | imap.mail.ovh.net est l'autre nom documenté du même service.
+    | imap.mail.ovh.net est l'autre nom documenté du même service. Les boîtes OVH Email Pro
+    | sont sur des serveurs Exchange (pro1/pro2/pro3.mail.ovh.net, IMAP 993) : le serveur exact
+    | d'une boîte est indiqué dans l'espace client OVH (09/12/2026 : info@activibe.be est une Email Pro).
     */
     'mailbox' => [
         'default_host' => env('MAILBOX_DEFAULT_IMAP_HOST', 'ssl0.ovh.net'),
         'default_port' => (int) env('MAILBOX_DEFAULT_IMAP_PORT', 993),
         // Serveurs et ports acceptés à la connexion : liste fermée, pour que l'écran ne
         // puisse pas servir à faire sonder un autre serveur (réseau interne, métadonnées).
-        'allowed_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('MAILBOX_ALLOWED_IMAP_HOSTS', 'ssl0.ovh.net,imap.mail.ovh.net'))))),
+        'allowed_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('MAILBOX_ALLOWED_IMAP_HOSTS', 'ssl0.ovh.net,imap.mail.ovh.net,pro1.mail.ovh.net,pro2.mail.ovh.net,pro3.mail.ovh.net'))))),
         'allowed_ports' => array_values(array_filter(array_map('intval', explode(',', (string) env('MAILBOX_ALLOWED_IMAP_PORTS', '993'))))),
         'timeout_seconds' => (int) env('MAILBOX_IMAP_TIMEOUT', 20),
         // Première synchronisation : les e-mails reçus depuis ce nombre de jours.

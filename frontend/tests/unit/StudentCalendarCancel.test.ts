@@ -7,7 +7,14 @@ import StudentCalendar from '~/components/StudentCalendar.vue'
  * dans la fiche d'un cours à venir. Les événements du calendrier portent `start`/`end`
  * (pas `start_time`) : la règle d'affichage ne trouvait pas la date et masquait le bouton.
  */
-const inHours = (h: number) => new Date(Date.now() + h * 3600 * 1000).toISOString()
+// Cours dans deux jours à 10 h (heure locale) : la vue « Jour » n'affiche que 8 h à 21 h, et un départ
+// « maintenant + 48 h » tombait hors de la grille quand la suite tournait le soir (CI du 09/12 à 22:30).
+const inHours = (h: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() + 2)
+  d.setHours(10, 0, 0, 0)
+  return new Date(d.getTime() + (h - 48) * 3600 * 1000).toISOString()
+}
 
 describe('StudentCalendar — annulation depuis le planning (mobile)', () => {
   beforeEach(() => {

@@ -59,6 +59,10 @@ describe('Layout par défaut', () => {
         expect(src.length).toBeGreaterThan(0)
     })
 
+    it('affiche le numéro de version dans la navigation', () => {
+        expect(wrapper.find('nav [data-testid="app-version"]').exists()).toBe(true)
+    })
+
     it('affiche le contenu principal dans le slot', () => {
         expect(wrapper.text()).toContain('Contenu de la page')
     })
