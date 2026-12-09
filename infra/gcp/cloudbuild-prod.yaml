@@ -188,14 +188,21 @@ steps:
       - |
         set -uo pipefail
         code() { curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$$@" || echo 000; }
-        api=$$(code "${_API_PUBLIC_URL}/api/health")
+        # Juste après la mise en ligne, l'API répond parfois 502 le temps de démarrer (09/12/2026, deux fois) :
+        # jusqu'à 8 essais espacés de 15 s avant de conclure à un échec.
+        for essai in 1 2 3 4 5 6 7 8; do
+          api=$$(code "${_API_PUBLIC_URL}/api/health")
+          [ "$$api" = "200" ] && break
+          echo "API /api/health=$$api (essai $$essai/8), nouvel essai dans 15 s"
+          sleep 15
+        done
         admin=$$(code -H "Authorization: Bearer invalid" "${_API_PUBLIC_URL}/api/admin/dashboard")
         web=$$(code "${_WEB_PUBLIC_URL}/")
         echo "API /api/health=$$api · admin sans jeton=$$admin · front=$$web"
         [ "$$admin" = "401" ] || echo "⚠️ routes admin : HTTP $$admin (401 attendu)"
         [ "$$web" = "200" ] || echo "⚠️ front : HTTP $$web"
         [ "$$api" = "200" ] || { echo "❌ API en échec"; exit 1; }
-    waitFor: ["migrate"]
+    waitFor: ["migrate", "cron-jobs-image"]  # un échec ne doit plus annuler la mise à jour des jobs
 
   - id: ensure-warm
     name: gcr.io/google.com/cloudsdktool/cloud-sdk
