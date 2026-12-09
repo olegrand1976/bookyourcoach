@@ -37,6 +37,9 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Mot de passe de la boîte e-mail commune : jamais repris dans une session.
+        $exceptions->dontFlash(['mailbox_password']);
+
         // Verrou tenu trop longtemps par une requête concurrente (vérification 2FA en
         // cours sur le même compte ou challenge) : c'est un « réessayez », pas une 500.
         $exceptions->render(function (\Illuminate\Contracts\Cache\LockTimeoutException $e, $request) {

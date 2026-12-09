@@ -9,6 +9,7 @@
         "php": "^8.2",
         "barryvdh/laravel-dompdf": "^3.1",
         "darkaonline/l5-swagger": "^9.0",
+        "directorytree/imapengine": "^1.27",
         "geoip2/geoip2": "^3.4",
         "google/apiclient": "^2.18",
         "laravel/framework": "^12.0",
@@ -18,7 +19,8 @@
         "pragmarx/google2fa": "^8.0",
         "rlanvin/php-rrule": "^2.6",
         "simplesoftwareio/simple-qrcode": "^4.2",
-        "stripe/stripe-php": "^17.5"
+        "stripe/stripe-php": "^17.5",
+        "symfony/html-sanitizer": "^7.3"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

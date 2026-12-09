@@ -24,6 +24,14 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(\App\Services\GeoLocationResolver::class);
         $this->app->singleton(\App\Services\ClientIpResolver::class);
 
+        // Boîte e-mail commune du club : accès IMAP (remplacé par un faux dans les tests).
+        $this->app->bind(\App\Services\Mailbox\ImapGateway::class, fn () => new \App\Services\Mailbox\ImapEngineGateway(
+            (int) config('bookyourcoach.mailbox.timeout_seconds', 20),
+        ));
+        $this->app->bind(\App\Services\Mailbox\MailHtmlSanitizer::class, fn () => new \App\Services\Mailbox\MailHtmlSanitizer(
+            max(10_000, (int) config('bookyourcoach.mailbox.body_max_bytes', 1_000_000)) + 1_000,
+        ));
+
         $this->app->singleton(\App\Services\Neo4jService::class, function ($app) {
             if (!filter_var(env('NEO4J_ENABLED', true), FILTER_VALIDATE_BOOLEAN)) {
                 return new class {
@@ -136,6 +144,18 @@ class AppServiceProvider extends ServiceProvider
         // laisse fermer plusieurs journées d'affilée, pas deviner un mot de passe.
         RateLimiter::for('club-closure', function (Request $request) {
             return Limit::perMinutes(10, 15)->by('club-closure:' . optional($request->user())->id);
+        });
+
+        // Boîte e-mail commune : connexion / déconnexion confirmées par un secret (même
+        // plafond que les congés), synchro à la demande et pièces jointes lues dans la boîte.
+        RateLimiter::for('club-mailbox', function (Request $request) {
+            return Limit::perMinutes(15, 10)->by('club-mailbox:' . optional($request->user())->id);
+        });
+        RateLimiter::for('club-mailbox-sync', function (Request $request) {
+            return Limit::perMinute(4)->by('club-mailbox-sync:' . optional($request->user())->id);
+        });
+        RateLimiter::for('club-mailbox-attachment', function (Request $request) {
+            return Limit::perMinute(30)->by('club-mailbox-attachment:' . optional($request->user())->id);
         });
     }
 

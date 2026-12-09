@@ -133,4 +133,36 @@ return [
         'two_factor_trusted_device_days' => (int) env('AUTH_TWO_FACTOR_TRUSTED_DEVICE_DAYS', 30),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Boîte e-mail commune du club (messagerie miroir, docs/SPEC_MESSAGERIE_MIROIR.md)
+    |--------------------------------------------------------------------------
+    |
+    | La boîte reste la source de vérité ; activibe en garde une copie en lecture,
+    | limitée dans le temps (retention_days, RGPD) et effacée à la déconnexion.
+    | Serveur par défaut : OVH (MX Plan / Zimbra), IMAP sur SSL/TLS port 993 ;
+    | imap.mail.ovh.net est l'autre nom documenté du même service.
+    */
+    'mailbox' => [
+        'default_host' => env('MAILBOX_DEFAULT_IMAP_HOST', 'ssl0.ovh.net'),
+        'default_port' => (int) env('MAILBOX_DEFAULT_IMAP_PORT', 993),
+        // Serveurs et ports acceptés à la connexion : liste fermée, pour que l'écran ne
+        // puisse pas servir à faire sonder un autre serveur (réseau interne, métadonnées).
+        'allowed_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('MAILBOX_ALLOWED_IMAP_HOSTS', 'ssl0.ovh.net,imap.mail.ovh.net'))))),
+        'allowed_ports' => array_values(array_filter(array_map('intval', explode(',', (string) env('MAILBOX_ALLOWED_IMAP_PORTS', '993'))))),
+        'timeout_seconds' => (int) env('MAILBOX_IMAP_TIMEOUT', 20),
+        // Première synchronisation : les e-mails reçus depuis ce nombre de jours.
+        'initial_days' => (int) env('MAILBOX_INITIAL_DAYS', 30),
+        // Copie locale purgée au-delà (l'e-mail reste dans la boîte OVH). <= 0 : pas de purge.
+        'retention_days' => (int) env('MAILBOX_RETENTION_DAYS', 90),
+        // Plafond par passage : la suite au passage suivant (job court, mémoire bornée).
+        'max_messages_per_pass' => (int) env('MAILBOX_MAX_MESSAGES_PER_PASS', 100),
+        // Corps conservés au plus (octets) ; au-delà, tronqués et signalés.
+        'body_max_bytes' => (int) env('MAILBOX_BODY_MAX_BYTES', 1_000_000),
+        // Pièce jointe téléchargée à la demande au plus (octets).
+        'attachment_max_bytes' => (int) env('MAILBOX_ATTACHMENT_MAX_BYTES', 25 * 1024 * 1024),
+        // Verrou anti-chevauchement d'un passage (secondes).
+        'lock_seconds' => (int) env('MAILBOX_SYNC_LOCK_SECONDS', 600),
+    ],
+
 ];
