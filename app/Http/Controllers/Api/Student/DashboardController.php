@@ -4,26 +4,23 @@ namespace App\Http\Controllers\Api\Student;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IndexParticipantClosureDaysRequest;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use App\Http\Resources\StudentLessonCalendarResource;
-use App\Models\Lesson;
-use App\Models\User;
-use App\Models\Teacher;
-use App\Models\Student;
-use App\Models\CourseType;
-use App\Models\Location;
 use App\Models\Club;
-use App\Models\SubscriptionInstance;
+use App\Models\Lesson;
 use App\Models\LessonActionLog;
-use App\Services\ClubClosureDayService;
-use App\Services\LessonActionLogService;
-use App\Services\LessonCancellationAudit;
+use App\Models\Student;
+use App\Models\SubscriptionInstance;
+use App\Models\Teacher;
+use App\Models\User;
 use App\Notifications\LessonCancellationConfirmationNotification;
 use App\Notifications\LessonCancellationSubscriptionParticipantMismatchNotification;
 use App\Notifications\LessonCancelledByStudentStakeholderNotification;
+use App\Services\ClubClosureDayService;
+use App\Services\LessonActionLogService;
+use App\Services\LessonCancellationAudit;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -36,7 +33,6 @@ class DashboardController extends Controller
     /**
      * Récupère l'étudiant actif depuis le contexte de la requête.
      *
-     * @param Request $request
      * @return Student|null
      */
     protected function getActiveStudent(Request $request)
@@ -70,7 +66,6 @@ class DashboardController extends Controller
      * Retourne les IDs des élèves à prendre en compte (vue globale = tous les liés, sinon un seul).
      * Priorité : paramètre de requête active_student_id (pour le front), puis session.
      *
-     * @param Request $request
      * @return array<int>
      */
     protected function getActiveStudentIds(Request $request): array
@@ -109,7 +104,6 @@ class DashboardController extends Controller
     /**
      * Récupère les statistiques pour le tableau de bord de l'élève.
      *
-     * @param  \Illuminate\Http\Request  $request
      * @return \Illuminate\Http\JsonResponse
      */
     public function getStats(Request $request)
@@ -118,10 +112,10 @@ class DashboardController extends Controller
 
         // Récupérer l'étudiant actif depuis le contexte
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé.'
+                'message' => 'Profil étudiant non trouvé.',
             ], 404);
         }
 
@@ -129,7 +123,7 @@ class DashboardController extends Controller
         if ($studentIds === []) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé.'
+                'message' => 'Profil étudiant non trouvé.',
             ], 404);
         }
 
@@ -156,9 +150,9 @@ class DashboardController extends Controller
                 'completedLessons' => $completed_lessons,
                 'favoriteTeachers' => Teacher::whereHas('lessons', function ($q) use ($studentIds) {
                     $q->forParticipantStudents($studentIds)
-                      ->where('status', 'completed');
-                })->distinct()->count()
-            ]
+                        ->where('status', 'completed');
+                })->distinct()->count(),
+            ],
         ]);
     }
 
@@ -173,7 +167,7 @@ class DashboardController extends Controller
 
         if ($request->has('subject')) {
             $query->whereHas('courseType', function ($q) use ($request) {
-                $q->where('name', 'like', '%' . $request->subject . '%');
+                $q->where('name', 'like', '%'.$request->subject.'%');
             });
         }
 
@@ -197,7 +191,7 @@ class DashboardController extends Controller
                 $query->whereHas('courseType', function ($q) {
                     $q->where('is_individual', true);
                 });
-            } else if ($request->format === 'group') {
+            } elseif ($request->format === 'group') {
                 $query->whereHas('courseType', function ($q) {
                     $q->where('is_individual', false);
                 });
@@ -208,7 +202,7 @@ class DashboardController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $lessons
+            'data' => $lessons,
         ]);
     }
 
@@ -266,7 +260,7 @@ class DashboardController extends Controller
         if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
@@ -274,15 +268,15 @@ class DashboardController extends Controller
         if (empty($studentIds)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
         $query = Lesson::with([
-                'teacher.user', 'courseType', 'location', 'club',
-                'student.user', 'students.user',
-                'subscriptionInstances.students.user',
-            ])
+            'teacher.user', 'courseType', 'location', 'club',
+            'student.user', 'students.user',
+            'subscriptionInstances.students.user',
+        ])
             ->forParticipantStudents($studentIds);
 
         $includeCancelled = $request->boolean('include_cancelled', false);
@@ -331,24 +325,24 @@ class DashboardController extends Controller
         ]);
 
         $user = $request->user();
-        
+
         // Récupérer l'étudiant actif depuis le contexte
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
-        
+
         $studentId = $student->id;
 
         $lesson = Lesson::findOrFail($request->lesson_id);
-        
+
         if ($lesson->status !== 'available') {
             return response()->json([
                 'success' => false,
-                'message' => 'Ce cours n\'est pas disponible.'
+                'message' => 'Ce cours n\'est pas disponible.',
             ], 400);
         }
 
@@ -361,7 +355,7 @@ class DashboardController extends Controller
         return response()->json([
             'success' => true,
             'data' => $lesson->load(['teacher.user', 'courseType', 'location', 'club']),
-            'message' => 'Réservation créée avec succès'
+            'message' => 'Réservation créée avec succès',
         ], 201);
     }
 
@@ -375,7 +369,7 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json(['success' => false, 'message' => 'Profil étudiant non trouvé'], 404);
         }
         $studentId = $student->id;
@@ -433,16 +427,16 @@ class DashboardController extends Controller
         ]);
 
         // Correctif : si multipart mal reçu (certificat présent mais raison absente), considérer médical
-        if ($isLateCancel && $request->hasFile('cancellation_certificate') && !$request->filled('cancellation_reason')) {
+        if ($isLateCancel && $request->hasFile('cancellation_certificate') && ! $request->filled('cancellation_reason')) {
             $request->merge(['cancellation_reason' => 'medical']);
         }
 
         $validated = $request->validate($rules);
-        if ($isLateCancel && ($request->input('cancellation_reason') === 'medical') && !$request->hasFile('cancellation_certificate')) {
+        if ($isLateCancel && ($request->input('cancellation_reason') === 'medical') && ! $request->hasFile('cancellation_certificate')) {
             return response()->json([
                 'success' => false,
                 'message' => "Pour une annulation pour raison médicale à moins de {$cancellationDeadlineHours} h du cours, un certificat médical (PDF ou photo) est obligatoire.",
-                'errors' => ['cancellation_certificate' => ['Le certificat médical est obligatoire.']]
+                'errors' => ['cancellation_certificate' => ['Le certificat médical est obligatoire.']],
             ], 422);
         }
 
@@ -455,22 +449,22 @@ class DashboardController extends Controller
             $ext = $file->getClientOriginalExtension() ?: 'pdf';
             $certificatePath = $file->storeAs(
                 'cancellation_certificates',
-                'lesson_' . $lesson->id . '_' . Str::random(8) . '.' . $ext,
+                'lesson_'.$lesson->id.'_'.Str::random(8).'.'.$ext,
                 'public'
             );
         }
 
         $countInSubscription = false;
         if ($isLateCancel) {
-            $countInSubscription = !($cancellationReason === 'medical' && $certificatePath !== null);
+            $countInSubscription = ! ($cancellationReason === 'medical' && $certificatePath !== null);
         }
 
         $notePart = "[Annulé par l'élève]";
         if ($cancellationReason) {
-            $notePart .= " Raison: " . ($cancellationReason === 'medical' ? 'médicale' : 'autre');
+            $notePart .= ' Raison: '.($cancellationReason === 'medical' ? 'médicale' : 'autre');
         }
         if ($reasonText) {
-            $notePart .= " " . $reasonText;
+            $notePart .= ' '.$reasonText;
         }
 
         $certificateStatus = ($isLateCancel && $cancellationReason === 'medical' && $certificatePath) ? 'pending' : null;
@@ -488,7 +482,7 @@ class DashboardController extends Controller
 
         $updateData = [
             'status' => 'cancelled',
-            'notes' => ($lesson->notes ? $lesson->notes . "\n\n" : '') . $notePart,
+            'notes' => ($lesson->notes ? $lesson->notes."\n\n" : '').$notePart,
             'cancellation_reason' => $cancellationReason,
             'cancellation_certificate_path' => $certificatePath,
             'cancellation_count_in_subscription' => $countInSubscription,
@@ -500,14 +494,14 @@ class DashboardController extends Controller
             'cancellation_certificate_submitted_by_student_id' => $certificateStatus ? $studentId : null,
         ];
         $hasCancellationColumns = \Illuminate\Support\Facades\Schema::hasColumn('lessons', 'cancellation_count_in_subscription');
-        if (!$hasCancellationColumns) {
+        if (! $hasCancellationColumns) {
             unset($updateData['cancellation_reason'], $updateData['cancellation_certificate_path'], $updateData['cancellation_count_in_subscription']);
         }
         $hasReviewColumns = \Illuminate\Support\Facades\Schema::hasColumn('lessons', 'cancellation_certificate_status');
-        if (!$hasReviewColumns) {
+        if (! $hasReviewColumns) {
             unset($updateData['cancellation_certificate_status'], $updateData['cancellation_certificate_reviewed_at'], $updateData['cancellation_certificate_reviewed_by'], $updateData['cancellation_certificate_rejection_reason'], $updateData['cancellation_certificate_resubmitted_at']);
         }
-        if (!\Illuminate\Support\Facades\Schema::hasColumn('lessons', 'cancellation_certificate_submitted_by_student_id')) {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('lessons', 'cancellation_certificate_submitted_by_student_id')) {
             unset($updateData['cancellation_certificate_submitted_by_student_id']);
         }
 
@@ -571,7 +565,7 @@ class DashboardController extends Controller
                 );
             }
         } catch (\Exception $e) {
-            Log::error("Erreur envoi notifications annulation: " . $e->getMessage(), ['lesson_id' => $lesson->id]);
+            Log::error('Erreur envoi notifications annulation: '.$e->getMessage(), ['lesson_id' => $lesson->id]);
         }
 
         try {
@@ -586,13 +580,14 @@ class DashboardController extends Controller
                 ));
             }
         } catch (\Exception $e) {
-            Log::error("Erreur envoi confirmation annulation à l'élève: " . $e->getMessage(), ['lesson_id' => $lesson->id]);
+            Log::error("Erreur envoi confirmation annulation à l'élève: ".$e->getMessage(), ['lesson_id' => $lesson->id]);
         }
 
         $message = 'Réservation annulée avec succès. Les responsables du club et l\'enseignant ont été notifiés.';
         if ($countInSubscription) {
             $message .= " Ce cours sera compté dans votre abonnement (annulation à moins de {$cancellationDeadlineHours} h sans certificat médical).";
         }
+
         return response()->json(['success' => true, 'message' => $message]);
     }
 
@@ -641,9 +636,9 @@ class DashboardController extends Controller
             $studentName = $student->user?->name ?? $student->name ?? "élève #{$student->id}";
             $note = "[Participation annulée] {$studentName} s'est retiré(e) du cours.";
             if ($reasonText !== '') {
-                $note .= ' ' . $reasonText;
+                $note .= ' '.$reasonText;
             }
-            $lesson->notes = ($lesson->notes ? $lesson->notes . "\n\n" : '') . $note;
+            $lesson->notes = ($lesson->notes ? $lesson->notes."\n\n" : '').$note;
             $lesson->save();
         });
 
@@ -672,7 +667,7 @@ class DashboardController extends Controller
                 ));
             }
         } catch (\Exception $e) {
-            Log::error("Erreur confirmation retrait participant: " . $e->getMessage(), ['lesson_id' => $lesson->id]);
+            Log::error('Erreur confirmation retrait participant: '.$e->getMessage(), ['lesson_id' => $lesson->id]);
         }
 
         return response()->json([
@@ -697,7 +692,7 @@ class DashboardController extends Controller
             }
         }
         $subscriptionLookupStudentId = $cancellingStudentId ?? $lesson->student_id;
-        if (!$template && $subscriptionLookupStudentId && $lesson->course_type_id && $lesson->club_id) {
+        if (! $template && $subscriptionLookupStudentId && $lesson->course_type_id && $lesson->club_id) {
             $activeInstance = SubscriptionInstance::findActiveSubscriptionForLesson(
                 (int) $subscriptionLookupStudentId,
                 (int) $lesson->course_type_id,
@@ -714,6 +709,7 @@ class DashboardController extends Controller
         if ($club && \Illuminate\Support\Facades\Schema::hasColumn('clubs', 'default_cancellation_deadline_hours') && $club->default_cancellation_deadline_hours !== null) {
             return (int) $club->default_cancellation_deadline_hours;
         }
+
         return null;
     }
 
@@ -769,7 +765,7 @@ class DashboardController extends Controller
     public function resubmitCancellationCertificate(Request $request, string $id)
     {
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json(['success' => false, 'message' => 'Profil étudiant non trouvé'], 404);
         }
 
@@ -795,12 +791,12 @@ class DashboardController extends Controller
         $ext = $file->getClientOriginalExtension() ?: 'pdf';
         $certificatePath = $file->storeAs(
             'cancellation_certificates',
-            'lesson_' . $lesson->id . '_resubmit_' . Str::random(8) . '.' . $ext,
+            'lesson_'.$lesson->id.'_resubmit_'.Str::random(8).'.'.$ext,
             'public'
         );
 
         $hasReviewColumns = \Illuminate\Support\Facades\Schema::hasColumn('lessons', 'cancellation_certificate_status');
-        if (!$hasReviewColumns) {
+        if (! $hasReviewColumns) {
             return response()->json(['success' => false, 'message' => 'Fonctionnalité non disponible.'], 500);
         }
 
@@ -820,7 +816,7 @@ class DashboardController extends Controller
             try {
                 Storage::disk('public')->delete($oldPath);
             } catch (\Exception $e) {
-                Log::warning("Impossible de supprimer l'ancien certificat: " . $e->getMessage(), ['path' => $oldPath]);
+                Log::warning("Impossible de supprimer l'ancien certificat: ".$e->getMessage(), ['path' => $oldPath]);
             }
         }
 
@@ -840,7 +836,7 @@ class DashboardController extends Controller
 
         if ($request->has('subject')) {
             $query->whereHas('courseTypes', function ($q) use ($request) {
-                $q->where('name', 'like', '%' . $request->subject . '%');
+                $q->where('name', 'like', '%'.$request->subject.'%');
             });
         }
 
@@ -875,17 +871,17 @@ class DashboardController extends Controller
         if ($request->has('q')) {
             $query->where(function ($q) use ($request) {
                 $q->whereHas('courseType', function ($cq) use ($request) {
-                    $cq->where('name', 'like', '%' . $request->q . '%');
+                    $cq->where('name', 'like', '%'.$request->q.'%');
                 })
-                ->orWhereHas('teacher.user', function ($tq) use ($request) {
-                    $tq->where('name', 'like', '%' . $request->q . '%');
-                });
+                    ->orWhereHas('teacher.user', function ($tq) use ($request) {
+                        $tq->where('name', 'like', '%'.$request->q.'%');
+                    });
             });
         }
 
         if ($request->has('subject')) {
             $query->whereHas('courseType', function ($q) use ($request) {
-                $q->where('name', 'like', '%' . $request->subject . '%');
+                $q->where('name', 'like', '%'.$request->subject.'%');
             });
         }
 
@@ -915,7 +911,7 @@ class DashboardController extends Controller
         if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
@@ -923,7 +919,7 @@ class DashboardController extends Controller
         if (empty($studentIds)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
@@ -974,16 +970,16 @@ class DashboardController extends Controller
         ]);
 
         $user = $request->user();
-        
+
         // Récupérer l'étudiant actif depuis le contexte
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
-        
+
         $studentId = $student->id;
 
         $lesson = Lesson::where('id', $id)
@@ -1005,23 +1001,23 @@ class DashboardController extends Controller
     public function getFavoriteTeachers(Request $request)
     {
         $user = $request->user();
-        
+
         // Récupérer l'étudiant actif depuis le contexte
         $student = $this->getActiveStudent($request);
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
-        
+
         $studentId = $student->id;
 
         // Pour l'instant, retourner les enseignants avec qui l'étudiant a eu le plus de cours
         $teachers = Teacher::with('user')
             ->whereHas('lessons', function ($q) use ($studentId) {
                 $q->where('student_id', $studentId)
-                  ->where('status', 'completed');
+                    ->where('status', 'completed');
             })
             ->get();
 
@@ -1043,6 +1039,7 @@ class DashboardController extends Controller
     public function getTeachers(Request $request)
     {
         $teachers = Teacher::with('user')->get();
+
         return response()->json($teachers);
     }
 
@@ -1053,11 +1050,11 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $student = $user->student;
-        
-        if (!$student) {
+
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
@@ -1089,11 +1086,11 @@ class DashboardController extends Controller
 
         $user = $request->user();
         $student = $user->student;
-        
-        if (!$student) {
+
+        if (! $student) {
             return response()->json([
                 'success' => false,
-                'message' => 'Profil étudiant non trouvé'
+                'message' => 'Profil étudiant non trouvé',
             ], 404);
         }
 
