@@ -296,3 +296,34 @@ Branche `thinkpad/paie-mois-valide`.
 Tests : `tests/Feature/ClubPayrollMonthValidationTest.php` (tarif changé après validation, écart, dévalidation puis
 revalidation, cloisonnement entre clubs, mois en cours refusé, confirmation forte, écritures refusées, commandes),
 `frontend/tests/unit/payrollMonthValidation.test.ts` et `frontend/tests/unit/clubPayrollPageValidation.test.ts`.
+
+## 7. Rapport de prestations à contrôler (fichier xlsx par enseignant)
+
+Demande d'Olivier du 9 décembre 2026 : sur un mois précis, envoyer à chaque enseignant un rapport de prestations à
+contrôler (xlsx), et que le club ait ce fichier à disposition pour chacun. Branche `thinkpad/paie-rapport-prestations-xlsx`.
+
+- **Source** : `TeacherPrestationReportService`, même source que l'écran « Paie » : instantané pour un mois validé (§ 6),
+  sinon `generatePayrollReportWithLines` + `ClubPayrollReportService::teacherPayments` (cours « non payé »). Le total du
+  fichier est celui du rapport, jamais recalculé à part. Les lignes de cours portent désormais, à titre descriptif,
+  heures de début et de fin, type de cours, tarif horaire et remplacement accepté (« Remplacement de … ») ; un ancien
+  instantané sans ces champs est complété (fin = début + durée, tarif lu dans la base de calcul).
+- **Fichier** (`TeacherPrestationReportXlsx`, PhpSpreadsheet 5) : en-tête (club, enseignant, mois, état « Provisoire
+  (mois en cours) », « Provisoire (mois non validé) » ou « Validé le … », date de génération, date limite), une ligne
+  par cours, attente entre cours ou abonnement sans séance (date, début, fin, durée, nature, type, élève(s) comme à
+  l'écran, base de calcul, tarif, montant, remarque), totaux (heures et montants), cours non comptés (motif), zone
+  « À contrôler ». Valeurs typées, en-tête figé, filtre, A4 paysage une page de large, en-tête répété à l'impression.
+  Aucune donnée de contact d'élève.
+- **Club** (admin, cloisonné par `club_id`) : panneau « Rapports de prestations à contrôler » dans le mois de l'écran
+  « Paie » : téléchargement par enseignant, « Tout télécharger (.zip) », « Envoyer les rapports à contrôler » (tous ou
+  une sélection) avec confirmation (destinataires, enseignants sans adresse valide), date limite facultative, état
+  « Envoyé le … », renvoi. API : `GET /club/payroll/reports/{année}/{mois}/prestations` (liste),
+  `…/prestations/{enseignant}/xlsx`, `…/prestations/zip`, `POST …/prestations/send`.
+- **Envoi** : `SendTeacherPrestationReportJob` (file Laravel ; en production `QUEUE_CONNECTION=sync`, l'envoi se fait
+  dans la requête, d'où des lots de 3 enseignants par requête depuis l'écran), e-mail `TeacherPrestationReportMail`
+  avec le fichier joint et réponse adressée au club. Journal `club_payroll_report_sends` : qui, quand, à qui, mois,
+  version (provisoire / validé, instantané lu), total, fichier envoyé. Aucun envoi automatique.
+- **Enseignant** : « Rapports de prestations reçus » sur la page « Mes revenus » (`GET /teacher/prestation-reports`),
+  téléchargement du fichier exact reçu, limité à ses propres envois.
+- **Mois en cours** : envoi permis, marqué provisoire (question Q429, recommandation appliquée en attendant).
+- Tests : `tests/Feature/ClubPayrollPrestationReportTest.php`, `frontend/tests/unit/payrollPrestationReports.test.ts`.
+- Migration `2026_12_10_090000_create_club_payroll_report_sends_table` (réversible : `down` supprime la table).

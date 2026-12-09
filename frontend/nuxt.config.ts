@@ -1,5 +1,47 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { defineNuxtConfig } from 'nuxt/config'
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Version affichée dans l'interface (« v2.1.0 », commit court en infobulle), lue au build.
+// Ordre : variables NUXT_PUBLIC_APP_VERSION / NUXT_PUBLIC_APP_COMMIT, puis build-info.json (écrit par
+// l'étape build-info de infra/gcp/cloudbuild-prod.yaml), puis ../VERSION (source unique) et git en local.
+const frontendDir = dirname(fileURLToPath(import.meta.url))
+
+function lireInfosVersion(): { version: string, commit: string } {
+    let version = process.env.NUXT_PUBLIC_APP_VERSION || ''
+    let commit = process.env.NUXT_PUBLIC_APP_COMMIT || ''
+    try {
+        const buildInfo = resolve(frontendDir, 'build-info.json')
+        if (existsSync(buildInfo)) {
+            const infos = JSON.parse(readFileSync(buildInfo, 'utf8'))
+            version ||= String(infos.version || '')
+            commit ||= String(infos.commit || '')
+        }
+    } catch {
+        // Fichier illisible : on passe aux sources suivantes.
+    }
+    if (!version) {
+        const fichierVersion = resolve(frontendDir, '..', 'VERSION')
+        if (existsSync(fichierVersion)) {
+            version = readFileSync(fichierVersion, 'utf8').trim()
+        }
+    }
+    if (!commit) {
+        try {
+            commit = execSync('git rev-parse --short HEAD', { cwd: frontendDir, stdio: ['ignore', 'pipe', 'ignore'] })
+                .toString().trim()
+        } catch {
+            // Pas de git (image Docker) : commit inconnu.
+        }
+    }
+
+    return { version: version || 'dev', commit }
+}
+
+const infosVersion = lireInfosVersion()
 
 export default defineNuxtConfig({
     devtools: { enabled: true },
@@ -53,7 +95,9 @@ export default defineNuxtConfig({
         public: {
             // Configuration pour le navigateur (utilise le port 8080 pour l'API en dev)
             apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:8080/api',
-            appName: 'Acti\'Vibe'
+            appName: 'Acti\'Vibe',
+            appVersion: infosVersion.version,
+            appCommit: infosVersion.commit
         },
         // Configuration côté serveur pour Docker (communication interne)
         apiBase: process.env.NUXT_API_BASE || (process.env.NODE_ENV === 'production' ? 'http://activibe-backend:80/api' : 'http://localhost:8080/api')

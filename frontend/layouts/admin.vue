@@ -9,6 +9,8 @@
               <img src="/logo-activibe.svg" alt="Acti'Vibe" class="h-12 w-auto" />
               <span class="bg-red-100 text-red-700 text-sm font-semibold px-2.5 py-1 rounded-full">Admin</span>
             </NuxtLink>
+            <!-- Numéro de version : un clic ouvre les nouveautés -->
+            <AppVersion class="ml-2" />
           </div>
 
           <div class="flex items-center space-x-6">
@@ -76,6 +78,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
+import AppVersion from '~/components/AppVersion.vue'
 
 const authStore = useAuthStore()
 
