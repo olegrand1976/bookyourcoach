@@ -34,7 +34,7 @@ Les exemples sont fictifs et reproduits par `tests/Feature/ClubPayrollControlTes
 | Compte double club + enseignant | Aucune règle propre : la fiche enseignant du gérant est payée comme les autres ; l'accès à l'écran passe par `club_user.is_admin`. | `ClubPayrollController::getClubId` |
 | Arrondis | 2 décimales par cours, puis par cumul. | — |
 | Mois futurs | Refusés (422). Le mois en cours est permis et compte déjà les cours confirmés à venir du mois : c'est un montant provisoire. | `isPayrollPeriodInFuture` |
-| Historique | Aucun rapport enregistré : chaque affichage recalcule avec les données et tarifs du jour (le fichier JSON écrit par « Générer » n'est jamais relu). | `ClubPayrollController::getReports` |
+| Historique | Un mois **validé** par le club est figé en base et relu tel quel (§ 6, Q378). Un mois non validé est recalculé à chaque affichage avec les données et tarifs du jour (le fichier JSON écrit par « Générer » ne sert qu'à lister le mois ; son contenu n'est jamais relu). | `ClubPayrollSnapshotService`, `ClubPayrollController::getReports` |
 
 ## 2. Anomalies avérées (corrigées dans la branche `thinkpad/paie-club-controle`)
 
@@ -169,7 +169,7 @@ Relevé de l'écran « Paie » conservé hors dépôt pour comparer après dépl
 |---|---|---|
 | Q376 | Annulation tardive (< 8 h, décomptée de l'abonnement de l'élève) : payer l'enseignant ? | Jamais payée comme cours ; mais si elle tombe entre deux cours du même jour, le trou est payé comme attente au tarif du cours suivant (1 h à 30 € = 30 €), et rien en début ou fin de journée. |
 | Q377 | Attente entre cours : plafond, trous laissés par un remplacement ou une annulation ? | Aucune limite : 9-10 h et 18-19 h à 30 €/h = 8 h d'attente, 240 €. Un cours cédé à un remplaçant au milieu de la journée laisse un trou payé à l'enseignant d'origine alors que le remplaçant est payé pour ce cours. |
-| Q378 | Figer un mois payé ? | Changer un tarif modifie tous les mois passés ; un paiement d'abonnement compté en entier le mois de paiement disparaît de ce mois dès qu'un cours y est relié. |
+| Q378 | Figer un mois payé ? | **Tranchée le 09/12/2026 : option b**, « figer le rapport quand le club valide le mois (instantané en base) ». Voir § 6. |
 
 ## 4. Risques relevés, non corrigés ici
 
@@ -231,3 +231,68 @@ WHERE a.club_id = ? AND a.deleted_at IS NULL AND b.deleted_at IS NULL
 
 Pour chiffrer l'écart sur les mois déjà versés : relever « Total payé » et « Report mois suivant » de chaque mois 2026 à
 l'écran avant le déploiement, puis après.
+
+## 6. Mois validé : instantané figé (Q378 tranchée, option b)
+
+Décision d'Olivier du 9 décembre 2026 : « Figer le rapport quand le club valide le mois (instantané en base) ».
+Branche `thinkpad/paie-mois-valide`.
+
+### Ce qui existait avant
+
+- Chaque affichage de l'écran « Paie », l'export CSV et les commandes recalculaient le mois avec les données du jour :
+  un tarif changé, un cours attribué ou un remplacement accepté en retard, un abonnement relié à un cours changeaient
+  les mois déjà payés.
+- « Générer un rapport » (`POST /club/payroll/generate`) écrit `payroll_reports/clubs/payroll_club_<club>_<année>_<mois>.json`
+  (Storage). Ce fichier ne sert qu'à faire apparaître le mois dans la liste ; son contenu n'est jamais relu. Il n'est
+  donc pas un historique.
+- « Réinitialiser » (`POST …/reload` avec `reset_manual_changes`) remet à vide les montants modifiés à la main des cours
+  réglés dans le mois ; « Modifier les paiements » (`PUT …/teachers/{id}/payments`) valide, modifie, reporte ou marque
+  « non payé » des cours et abonnements. Ces deux actions écrivent dans `lessons` et `subscription_instances`.
+
+### Fonctionnement retenu
+
+- **Valider** (`POST /club/payroll/reports/{année}/{mois}/validate`) : admin du club (`club_user.is_admin`), confirmation
+  par mot de passe ou code 2FA (même règle que les congés du club, codes de récupération refusés, limite
+  `club-payroll-validation` : 15 essais / 10 min). Seul un mois terminé est validable : le mois en cours (provisoire) et
+  les mois futurs sont refusés (422 `PAYROLL_MONTH_NOT_VALIDATABLE`).
+- **Instantané** : table `club_payroll_snapshots` (`club_id`, année, mois, `is_current`). Il contient tout ce que l'écran
+  montre du mois : totaux et statistiques, rapport par enseignant, lignes par cours / abonnement / attente,
+  abonnements sans enseignant (A8), paiements par enseignant tels que la fenêtre « Modifier les paiements » les montre
+  (montants modifiés à la main, cours « non payé » et leur motif, reports), version des règles de calcul
+  (`CommissionCalculationService::CALCULATION_VERSION`), qui a validé, quand, et par quelle méthode.
+  Un seul instantané en vigueur par club et par mois : index unique (`club_id`, année, mois, `is_current`), où
+  `is_current` vaut `true` (en vigueur) ou `NULL` (historique).
+- **Lecture** : un mois validé est relu depuis l'instantané, jamais recalculé : liste des mois, détail, lignes par jour,
+  fenêtre « Modifier les paiements » (en lecture seule), export CSV, « Générer » (renvoie l'instantané, n'écrit plus de
+  fichier), `payroll:generate --club=<id>` (option `--recalcul` pour le calcul du jour) et `payroll:diagnose --club=<id>`
+  (totaux de l'instantané et écart ; les compteurs et cas sensibles restent ceux des données du jour). Badge
+  « Validé le … par … » à l'écran.
+- **Écritures refusées** (409 `PAYROLL_MONTH_VALIDATED`) : « Réinitialiser » d'un mois validé, « Modifier les
+  paiements » d'un mois validé, et depuis un autre mois toute action qui ferait entrer un paiement dans un mois validé
+  ou l'en ferait sortir (report vers un mois validé, date de paiement modifiée, validation d'un cours d'un mois validé).
+- **Comparer au calcul actuel** (`GET …/comparison`) : écart instantané / recalcul du jour, au total et par enseignant
+  (montant, minutes de cours et d'attente), sans rien écrire.
+- **Dévalider** (`POST …/unvalidate`) : admin du club, même confirmation forte, motif obligatoire (5 à 1 000 caractères).
+  L'instantané n'est pas supprimé : il passe en historique avec qui, quand, motif, méthode de confirmation et ses
+  totaux. Le mois redevient calculé avec les données du jour et peut être revalidé (nouvel instantané). L'écran liste
+  les validations retirées du mois.
+- **Journal** : validation et dévalidation dans les journaux applicatifs (`Paie club : mois validé`, `… mois dévalidé`),
+  refus de confirmation journalisés (`Paie club : confirmation refusée`, sans le secret).
+- **Enseignants** : la validation ne les prévient pas (question Q411 posée, recommandation appliquée en attendant :
+  aucun envoi).
+
+### Ce qui n'est pas figé
+
+- L'écran admin (`PayrollController`, tous clubs) recalcule toujours.
+- Les écrans hors « Paie » (modification d'un cours, remplacements, abonnements) continuent d'écrire dans les cours et
+  abonnements d'un mois validé : le mois validé ne bouge pas, l'écart apparaît dans « Comparer au calcul actuel ».
+
+### Mise en service
+
+- Migration `2026_12_09_200000_create_club_payroll_snapshots_table` (réversible : `down` supprime la table).
+- Aucun mois n'est validé au déploiement : les mois déjà versés restent recalculés tant que le club ne les a pas
+  validés. Le club relit chaque mois déjà payé (avec le relevé d'avant déploiement, § 5) puis le valide.
+
+Tests : `tests/Feature/ClubPayrollMonthValidationTest.php` (tarif changé après validation, écart, dévalidation puis
+revalidation, cloisonnement entre clubs, mois en cours refusé, confirmation forte, écritures refusées, commandes),
+`frontend/tests/unit/payrollMonthValidation.test.ts` et `frontend/tests/unit/clubPayrollPageValidation.test.ts`.
