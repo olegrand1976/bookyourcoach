@@ -66,6 +66,12 @@ TASKS=(
   "planning-consistency|artisan,planning:check-consistency|0 18 * * *|PAUSED"
   # Rappels de la veille (e-mails moniteurs et élèves) : en pause jusqu'à validation d'un --dry-run.
   "eve-reminders|artisan,lessons:send-eve-reminders|30 21 * * *|PAUSED"
+  # Boîte e-mail commune des clubs (messagerie miroir, lecture seule de la boîte) : toutes les 5 min
+  # de 7 h à 21 h 55, ~180 passages courts par jour (≈ 2 €/mois de Cloud Run Jobs, voir
+  # docs/SPEC_MESSAGERIE_MIROIR.md §G). En pause jusqu'à la connexion de la boîte et un --dry-run :
+  #   gcloud run jobs execute bookyourcoach-cron-mailbox-sync --region=europe-west9 \
+  #     --args=artisan,mailbox:sync,--dry-run --wait
+  "mailbox-sync|artisan,mailbox:sync|*/5 7-21 * * *|PAUSED"
 )
 
 WORK_DIR="$(mktemp -d)"

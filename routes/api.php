@@ -338,6 +338,18 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
     Route::get('/closure-days', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'index']);
     Route::get('/closure-days/impact', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'impact']);
     Route::post('/closure-days', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'upsert'])->middleware('throttle:club-closure');
+
+    // Boîte e-mail commune du club (messagerie miroir, lot 1 : lecture) — responsables du club
+    Route::prefix('mailbox')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\ClubMailboxController::class, 'show']);
+        Route::post('/', [\App\Http\Controllers\Api\ClubMailboxController::class, 'connect'])->middleware('throttle:club-mailbox');
+        Route::post('/disconnect', [\App\Http\Controllers\Api\ClubMailboxController::class, 'disconnect'])->middleware('throttle:club-mailbox');
+        Route::post('/sync', [\App\Http\Controllers\Api\ClubMailboxController::class, 'sync'])->middleware('throttle:club-mailbox-sync');
+        Route::get('/messages', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'index']);
+        Route::get('/messages/{id}', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'show'])->whereNumber('id');
+        Route::get('/messages/{id}/attachments/{index}', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'attachment'])
+            ->whereNumber('id')->whereNumber('index')->middleware('throttle:club-mailbox-attachment');
+    });
     
     // Planning avancé (suggestions, statistiques, vérifications)
     Route::post('/planning/suggest-optimal-slot', [App\Http\Controllers\Api\ClubPlanningController::class, 'suggestOptimalSlot']);
