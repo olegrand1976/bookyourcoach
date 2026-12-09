@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Lesson;
 use App\Models\LessonReplacement;
 use App\Models\SubscriptionInstance;
+use App\Services\ClubPayrollSnapshotService;
 use App\Services\CommissionCalculationService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -28,7 +29,7 @@ class PayrollDiagnosticCommand extends Command
 
     protected $description = 'Affiche des compteurs SQL, le rapport de paie calculé et les cas sensibles d\'une période (lecture seule)';
 
-    public function handle(CommissionCalculationService $commissionService): int
+    public function handle(CommissionCalculationService $commissionService, ClubPayrollSnapshotService $snapshots): int
     {
         $year = (int) ($this->argument('year') ?: now()->year);
         $month = (int) ($this->argument('month') ?: now()->month);
@@ -91,7 +92,27 @@ class PayrollDiagnosticCommand extends Command
         $bundle = $commissionService->generatePayrollReportWithLines($year, $month, $clubId);
         $report = $bundle['report'];
 
-        $this->info('CommissionCalculationService : '.count($report).' ligne(s) enseignant');
+        // Mois validé par le club : les totaux de paie sont ceux de l'instantané, jamais recalculés.
+        $snapshot = $clubId !== null ? $snapshots->current($clubId, $year, $month) : null;
+        if ($snapshot) {
+            $comparison = $snapshots->compare($snapshot);
+            $this->warn(sprintf(
+                'Mois validé le %s par %s (règles %s) : totaux figés ci-dessous. Les compteurs et cas sensibles portent sur les données du jour.',
+                $snapshot->validated_at?->format('d/m/Y H:i'),
+                $snapshot->validated_by_name ?? '—',
+                $snapshot->calculation_version
+            ));
+            $this->line(sprintf(
+                'Total validé %.2f · recalcul du jour %.2f · écart %+.2f',
+                $comparison['total_valide'],
+                $comparison['total_actuel'],
+                $comparison['ecart_total']
+            ));
+            $report = $snapshot->payload['report'] ?? [];
+            $this->info('Instantané du mois validé : '.count($report).' ligne(s) enseignant');
+        } else {
+            $this->info('CommissionCalculationService : '.count($report).' ligne(s) enseignant');
+        }
 
         foreach ($report as $id => $row) {
             $this->line(sprintf(

@@ -137,6 +137,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('club-closure', function (Request $request) {
             return Limit::perMinutes(10, 15)->by('club-closure:' . optional($request->user())->id);
         });
+
+        // Validation / dévalidation d'un mois de paie : même confirmation forte que les congés.
+        RateLimiter::for('club-payroll-validation', function (Request $request) {
+            return Limit::perMinutes(10, 15)->by('club-payroll-validation:' . optional($request->user())->id);
+        });
     }
 
     /**

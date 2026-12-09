@@ -6,7 +6,7 @@
         <div class="flex items-center justify-between mb-6 pb-4 border-b">
           <div>
             <h3 class="text-2xl font-bold text-gray-900">
-              Modifier les paiements
+              {{ readOnly ? 'Paiements du mois validé' : 'Modifier les paiements' }}
             </h3>
             <p v-if="paymentData" class="text-sm text-gray-600 mt-1">
               {{ paymentData.period?.month_name }} {{ paymentData.period?.year }} - {{ teacherName }}
@@ -32,6 +32,18 @@
 
         <!-- Payment Details -->
         <div v-else-if="paymentData" class="space-y-6">
+          <!-- Mois validé : paiements figés à la validation, lecture seule -->
+          <div
+            v-if="readOnly"
+            class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            data-testid="payments-read-only"
+          >
+            <p class="font-semibold">{{ validationBadge || 'Mois validé' }}</p>
+            <p class="mt-1">
+              Paiements tels qu'ils étaient à la validation, en lecture seule. Pour les modifier, dévalidez d'abord le mois.
+            </p>
+          </div>
+
           <!-- Totaux -->
           <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 bg-gray-50 rounded-lg p-4">
             <div>
@@ -61,7 +73,7 @@
           </div>
 
           <!-- Actions en masse -->
-          <div v-if="paymentData.lessons && paymentData.lessons.length > 0" class="mb-4 p-4 bg-gray-50 rounded-lg">
+          <div v-if="!readOnly && paymentData.lessons && paymentData.lessons.length > 0" class="mb-4 p-4 bg-gray-50 rounded-lg">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-4">
                 <span class="text-sm font-medium text-gray-700">
@@ -129,7 +141,7 @@
               <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                   <tr>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    <th v-if="!readOnly" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                       <input
                         type="checkbox"
                         :checked="allLessonsSelected"
@@ -146,13 +158,13 @@
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Commission</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Statut</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                    <th v-if="!readOnly" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                   </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
                   <tr v-for="lesson in paymentData.lessons" :key="`lesson-${lesson.id}`" 
                       :class="editingItems[`lesson-${lesson.id}`] ? 'bg-blue-50' : (isSelected(lesson.id) ? 'bg-yellow-50' : '')">
-                    <td class="px-4 py-3 whitespace-nowrap">
+                    <td v-if="!readOnly" class="px-4 py-3 whitespace-nowrap">
                       <input
                         type="checkbox"
                         :checked="isSelected(lesson.id)"
@@ -226,7 +238,7 @@
                         En attente
                       </span>
                     </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-sm">
+                    <td v-if="!readOnly" class="px-4 py-3 whitespace-nowrap text-sm">
                       <div v-if="editingItems[`lesson-${lesson.id}`]" class="flex gap-2">
                         <button
                           @click="saveItem(`lesson-${lesson.id}`, lesson, 'modify')"
@@ -295,7 +307,7 @@
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Montant</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Commission</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                    <th v-if="!readOnly" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                   </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
@@ -337,7 +349,7 @@
                         {{ subscription.est_legacy ? 'NDCL' : 'DCL' }}
                       </span>
                     </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-sm">
+                    <td v-if="!readOnly" class="px-4 py-3 whitespace-nowrap text-sm">
                       <div v-if="editingItems[`subscription-${subscription.id}`]" class="flex gap-2">
                         <button
                           @click="saveItem(`subscription-${subscription.id}`, subscription, 'modify')"
@@ -401,7 +413,15 @@
           </div>
 
           <!-- Actions globales -->
-          <div class="flex justify-between items-center pt-6 border-t">
+          <div v-if="readOnly" class="flex justify-end pt-6 border-t">
+            <button
+              @click="$emit('close')"
+              class="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+            >
+              Fermer
+            </button>
+          </div>
+          <div v-else class="flex justify-between items-center pt-6 border-t">
             <button
               @click="reloadReport(false)"
               :disabled="saving"
@@ -433,6 +453,7 @@
 
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
+import { payrollValidationBadge, type PayrollValidation } from '~/utils/payrollPeriod'
 
 interface PaymentItem {
   id: number
@@ -459,6 +480,9 @@ interface PaymentData {
     total_commissions_ndcl: number
     total_a_payer: number
   }
+  /** Mois validé : paiements figés à la validation, aucune action possible. */
+  read_only?: boolean
+  validation?: PayrollValidation | null
 }
 
 interface Props {
@@ -486,6 +510,8 @@ const editingItems = ref<Record<string, Partial<PaymentItem>>>({})
 const selectedLessons = ref<number[]>([])
 const showUnpaidReasonModal = ref(false)
 const unpaidReason = ref('')
+const readOnly = computed(() => paymentData.value?.read_only === true)
+const validationBadge = computed(() => payrollValidationBadge(paymentData.value?.validation))
 
 // Charger les données quand la modale s'ouvre
 watch(() => props.show, async (newValue) => {

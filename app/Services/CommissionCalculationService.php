@@ -29,6 +29,13 @@ use Illuminate\Support\Collection;
 class CommissionCalculationService
 {
     /**
+     * Version des règles de calcul, enregistrée avec chaque mois validé (instantané) : à changer
+     * dès qu'une règle de paie change, pour savoir avec quelles règles un mois a été figé.
+     * 2026-12-09 : contrôle de la paie club (A1–A8, docs/CONTROLE_PAIE_CLUB_2026-12-09.md).
+     */
+    public const CALCULATION_VERSION = '2026-12-09';
+
+    /**
      * Taux de commission pour DCL (Déclaré - standard)
      * 1.00 = 100% de commission (le montant complet)
      */
@@ -686,6 +693,25 @@ class CommissionCalculationService
         $currentMonth = (int) $now->month;
 
         return $year > $currentYear || ($year === $currentYear && $month > $currentMonth);
+    }
+
+    /**
+     * Seul un mois terminé peut être validé (figé) : le mois civil en cours est provisoire
+     * (il compte les cours confirmés à venir), les mois futurs sont refusés.
+     */
+    public static function isPayrollPeriodValidatable(int $year, int $month, ?string $timezone = null): bool
+    {
+        if (self::isPayrollPeriodInFuture($year, $month, $timezone)) {
+            return false;
+        }
+
+        $tz = $timezone ?? (string) config(
+            'bookyourcoach.club_daily_planning_insight.timezone',
+            config('app.timezone')
+        );
+        $now = Carbon::now($tz);
+
+        return ! ($year === (int) $now->year && $month === (int) $now->month);
     }
 
     /**

@@ -3,9 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UnvalidateClubPayrollMonthRequest;
+use App\Http\Requests\ValidateClubPayrollMonthRequest;
+use App\Http\Resources\ClubPayrollSnapshotResource;
+use App\Models\ClubPayrollSnapshot;
 use App\Models\SubscriptionInstance;
+use App\Services\ClubPayrollReportService;
+use App\Services\ClubPayrollSnapshotService;
 use App\Services\CommissionCalculationService;
+use App\Services\SensitiveActionConfirmation;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,14 +27,77 @@ use Illuminate\Support\Facades\Storage;
  * - Générer des rapports de paie mensuels pour leurs enseignants
  * - Consulter les rapports existants
  * - Exporter les rapports en JSON ou CSV
+ * - Valider un mois terminé (Q378 = b) : le rapport est figé en base et relu tel quel ensuite,
+ *   comparer l'instantané au calcul du jour, dévalider (motif, historique conservé)
  */
 class ClubPayrollController extends Controller
 {
     protected $commissionCalculationService;
 
-    public function __construct(CommissionCalculationService $commissionCalculationService)
-    {
+    public function __construct(
+        CommissionCalculationService $commissionCalculationService,
+        private readonly ClubPayrollReportService $reportService,
+        private readonly ClubPayrollSnapshotService $snapshots,
+        private readonly SensitiveActionConfirmation $confirmation,
+    ) {
         $this->commissionCalculationService = $commissionCalculationService;
+    }
+
+    /**
+     * Résumé de la validation du mois (badge « Validé le … par … »), ou null.
+     */
+    private function validationSummary(?ClubPayrollSnapshot $snapshot): ?array
+    {
+        return $snapshot ? (new ClubPayrollSnapshotResource($snapshot))->resolve() : null;
+    }
+
+    private function invalidPeriod(int $year, int $month): ?JsonResponse
+    {
+        if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Période invalide',
+            ], 422);
+        }
+
+        return null;
+    }
+
+    /**
+     * Un mois validé est figé : toute écriture qui le toucherait est refusée.
+     */
+    private function monthValidatedResponse(int $year, int $month): JsonResponse
+    {
+        $label = Carbon::create($year, $month, 1)->locale('fr')->monthName.' '.$year;
+
+        return response()->json([
+            'success' => false,
+            'message' => "Le mois de {$label} est validé : sa paie est figée. Dévalidez-le d'abord pour le modifier.",
+            'data' => ['code' => 'PAYROLL_MONTH_VALIDATED', 'year' => $year, 'month' => $month],
+        ], 409);
+    }
+
+    private function emptyTeacherPayments(int $year, int $month, int $teacherId): array
+    {
+        return [
+            'teacher_id' => $teacherId,
+            'period' => [
+                'year' => $year,
+                'month' => $month,
+                'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
+            ],
+            'lessons' => [],
+            'subscriptions' => [],
+            'totals' => [
+                'total_lessons' => 0.0,
+                'total_subscriptions' => 0.0,
+                'total_attente' => 0.0,
+                'total_duree_attente_minutes' => 0,
+                'total_commissions_dcl' => 0.0,
+                'total_commissions_ndcl' => 0.0,
+                'total_a_payer' => 0.0,
+            ],
+        ];
     }
 
     /**
@@ -88,6 +159,27 @@ class ClubPayrollController extends Controller
 
             if ($response = $this->rejectPayrollPeriodInFuture($year, $month)) {
                 return $response;
+            }
+
+            // Mois validé : rien n'est recalculé ni réécrit, on renvoie l'instantané.
+            $snapshot = $this->snapshots->current($clubId, $year, $month);
+            if ($snapshot) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Mois validé : rapport figé à la validation, non recalculé',
+                    'data' => [
+                        'report' => $snapshot->payload['report'] ?? [],
+                        'statistics' => $snapshot->statistics,
+                        'period' => [
+                            'year' => $year,
+                            'month' => $month,
+                            'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
+                        ],
+                        'generated_at' => $snapshot->validated_at?->toDateTimeString(),
+                        'source' => 'snapshot',
+                        'validation' => $this->validationSummary($snapshot),
+                    ],
+                ], 200);
             }
 
             // Générer le rapport pour ce club uniquement
@@ -172,17 +264,8 @@ class ClubPayrollController extends Controller
                     return $response;
                 }
 
-                $report = $this->commissionCalculationService->generatePayrollReport($year, $month, $clubId);
-                $stats = $this->calculateStats($report, $year, $month, $clubId);
-
-                $reports[] = [
-                    'year' => $year,
-                    'month' => $month,
-                    'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
-                    'statistics' => $stats,
-                    'teachers_count' => count($report),
-                    'generated_at' => now()->toDateTimeString(),
-                ];
+                $validated = $this->snapshots->currentSummaries($clubId);
+                $reports[] = $this->reportListItem($clubId, $year, $month, $validated->get($year.'-'.$month));
             } else {
                 // Sinon, déterminer les périodes disponibles à partir des données en base ET des rapports générés
                 // 1. Obtenir les périodes avec des cours
@@ -219,6 +302,18 @@ class ClubPayrollController extends Controller
                 // Combiner les deux listes
                 $allPeriods = array_merge($availablePeriods, array_values($generatedPeriods));
 
+                // 3. Mois validés (instantané en base), même si plus aucun cours ne les rattache
+                $validated = $this->snapshots->currentSummaries($clubId);
+                $known = [];
+                foreach ($allPeriods as $period) {
+                    $known[(int) $period['year'].'-'.(int) $period['month']] = true;
+                }
+                foreach ($validated as $key => $snapshot) {
+                    if (! isset($known[$key])) {
+                        $allPeriods[] = ['year' => $snapshot->year, 'month' => $snapshot->month];
+                    }
+                }
+
                 // Pour chaque période, régénérer le rapport avec les données actuelles
                 foreach ($allPeriods as $period) {
                     $periodYear = (int) $period['year'];
@@ -228,18 +323,14 @@ class ClubPayrollController extends Controller
                         continue;
                     }
 
-                    // Régénérer le rapport avec les données actuelles (pas depuis les fichiers JSON)
-                    $report = $this->commissionCalculationService->generatePayrollReport($periodYear, $periodMonth, $clubId);
-                    $stats = $this->calculateStats($report, $periodYear, $periodMonth, $clubId);
-
-                    $reports[] = [
-                        'year' => $periodYear,
-                        'month' => $periodMonth,
-                        'month_name' => Carbon::create($periodYear, $periodMonth, 1)->locale('fr')->monthName,
-                        'statistics' => $stats,
-                        'teachers_count' => count($report),
-                        'generated_at' => now()->toDateTimeString(), // Toujours à jour car régénéré
-                    ];
+                    // Mois validé : instantané ; sinon recalcul avec les données du jour (les fichiers
+                    // JSON de « Générer » ne servent qu'à lister le mois, leur contenu n'est jamais relu).
+                    $reports[] = $this->reportListItem(
+                        $clubId,
+                        $periodYear,
+                        $periodMonth,
+                        $validated->get($periodYear.'-'.$periodMonth)
+                    );
                 }
 
                 // Trier par année et mois (plus récent en premier)
@@ -271,6 +362,39 @@ class ClubPayrollController extends Controller
     }
 
     /**
+     * Ligne de la liste des mois : depuis l'instantané si le mois est validé, sinon recalculée.
+     */
+    private function reportListItem(int $clubId, int $year, int $month, ?ClubPayrollSnapshot $snapshot): array
+    {
+        $base = [
+            'year' => $year,
+            'month' => $month,
+            'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
+            'validatable' => CommissionCalculationService::isPayrollPeriodValidatable($year, $month),
+        ];
+
+        if ($snapshot) {
+            return $base + [
+                'statistics' => $snapshot->statistics,
+                'teachers_count' => $snapshot->teachers_count,
+                'generated_at' => $snapshot->validated_at?->toDateTimeString(),
+                'source' => 'snapshot',
+                'validation' => $this->validationSummary($snapshot),
+            ];
+        }
+
+        $report = $this->commissionCalculationService->generatePayrollReport($year, $month, $clubId);
+
+        return $base + [
+            'statistics' => $this->calculateStats($report, $year, $month, $clubId),
+            'teachers_count' => count($report),
+            'generated_at' => now()->toDateTimeString(), // Toujours à jour car régénéré
+            'source' => 'live',
+            'validation' => null,
+        ];
+    }
+
+    /**
      * Récupérer un rapport détaillé pour une période spécifique
      */
     public function getReportDetails(Request $request, int $year, int $month): JsonResponse
@@ -297,6 +421,35 @@ class ClubPayrollController extends Controller
                 return $response;
             }
 
+            $period = [
+                'year' => $year,
+                'month' => $month,
+                'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
+            ];
+            $validationState = [
+                'validatable' => CommissionCalculationService::isPayrollPeriodValidatable($year, $month),
+                'validation_history' => ClubPayrollSnapshotResource::collection(
+                    $this->snapshots->history($clubId, $year, $month)
+                )->resolve(),
+            ];
+
+            // Mois validé : relu depuis l'instantané, jamais recalculé.
+            $snapshot = $this->snapshots->current($clubId, $year, $month);
+            if ($snapshot) {
+                return response()->json([
+                    'success' => true,
+                    'data' => [
+                        'report' => $snapshot->payload['report'] ?? [],
+                        'statistics' => $snapshot->statistics,
+                        'unassigned_subscriptions' => $snapshot->payload['unassigned_subscriptions'] ?? [],
+                        'period' => $period,
+                        'generated_at' => $snapshot->validated_at?->toDateTimeString(),
+                        'source' => 'snapshot',
+                        'validation' => $this->validationSummary($snapshot),
+                    ] + $validationState,
+                ], 200);
+            }
+
             // Agrégats seuls : évite JSON énorme + timeout proxy (502) sur gros mois.
             // Les lignes jour par jour : GET .../reports/{year}/{month}/lines
             $report = $this->commissionCalculationService->generatePayrollReport($year, $month, $clubId);
@@ -309,13 +462,11 @@ class ClubPayrollController extends Controller
                     'statistics' => $stats,
                     'unassigned_subscriptions' => $this->commissionCalculationService
                         ->unassignedSubscriptionPayments($year, $month, $clubId),
-                    'period' => [
-                        'year' => $year,
-                        'month' => $month,
-                        'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
-                    ],
+                    'period' => $period,
                     'generated_at' => now()->toDateTimeString(),
-                ],
+                    'source' => 'live',
+                    'validation' => null,
+                ] + $validationState,
             ], 200);
 
         } catch (\Exception $e) {
@@ -359,12 +510,16 @@ class ClubPayrollController extends Controller
                 return $response;
             }
 
-            $bundle = $this->commissionCalculationService->generatePayrollReportWithLines($year, $month, $clubId);
+            $snapshot = $this->snapshots->current($clubId, $year, $month);
+            $linesByTeacher = $snapshot
+                ? ($snapshot->payload['lines_by_teacher'] ?? [])
+                : $this->commissionCalculationService->generatePayrollReportWithLines($year, $month, $clubId)['lines_by_teacher'];
 
             return response()->json([
                 'success' => true,
                 'data' => [
-                    'lines_by_teacher' => $bundle['lines_by_teacher'],
+                    'lines_by_teacher' => $linesByTeacher,
+                    'source' => $snapshot ? 'snapshot' : 'live',
                     'period' => [
                         'year' => $year,
                         'month' => $month,
@@ -416,7 +571,11 @@ class ClubPayrollController extends Controller
                 return $response;
             }
 
-            $report = $this->commissionCalculationService->generatePayrollReport($year, $month, $clubId);
+            // Mois validé : export de l'instantané, jamais recalculé.
+            $snapshot = $this->snapshots->current($clubId, $year, $month);
+            $report = $snapshot
+                ? ($snapshot->payload['report'] ?? [])
+                : $this->commissionCalculationService->generatePayrollReport($year, $month, $clubId);
             $monthName = Carbon::create($year, $month, 1)->locale('fr')->monthName;
 
             $filename = "rapport_paie_club_{$monthName}_{$year}.csv";
@@ -508,132 +667,20 @@ class ClubPayrollController extends Controller
                 return $response;
             }
 
-            $startDate = Carbon::create($year, $month, 1)->startOfMonth();
-            $endDate = Carbon::create($year, $month, 1)->endOfMonth();
-
-            // Même périmètre et même calcul que le rapport (contrôle paie A2) : cours sur abonnement
-            // compris, montant = tarif horaire × durée quand il existe. Les cours marqués « non payé »
-            // sont listés (pour pouvoir les valider à nouveau) mais restent hors des totaux.
-            $lessons = $this->commissionCalculationService
-                ->payrollLessonsQuery($startDate, $endDate, $clubId, true)
-                ->where('teacher_id', $teacherId)
-                ->with(['teacher.clubs', 'courseType', 'student.user', 'students.user', 'subscriptionInstances.subscription.template'])
-                ->orderBy('start_time')
-                ->get();
-
-            $lessons = $this->commissionCalculationService->excludeLessonsOnClubClosureDays(
-                $lessons,
-                $startDate,
-                $endDate,
-                $clubId
-            );
-
-            $lessons = $lessons->map(function ($lesson) {
-                $payroll = $this->commissionCalculationService->lessonPayrollBreakdown($lesson);
-
-                // Extraire la raison du non-paiement depuis les notes
-                $nonPaiementReason = null;
-                if ($lesson->notes && preg_match('/\[NON PAYÉ\]\s*(.+?)(?:\n|$)/', $lesson->notes, $matches)) {
-                    $nonPaiementReason = trim($matches[1]);
-                }
-                $markedUnpaid = $lesson->notes && str_contains($lesson->notes, '[NON PAYÉ]');
-
-                return [
-                    'id' => $lesson->id,
-                    'type' => 'lesson',
-                    'date' => $lesson->start_time->format('Y-m-d'),
-                    'date_paiement' => $lesson->date_paiement ? $lesson->date_paiement->format('Y-m-d') : null,
-                    'time' => $lesson->start_time->format('H:i'),
-                    'course_type' => $lesson->courseType ? $lesson->courseType->name : 'Non défini',
-                    'student_name' => $lesson->student?->user?->name ?? ($lesson->students->first()?->user?->name ?? 'Non défini'),
-                    'price' => (float) $lesson->price,
-                    'montant' => $lesson->montant ? (float) $lesson->montant : null,
-                    'montant_initial' => (float) $lesson->price,
-                    'commission' => round($payroll['amount'], 2),
-                    'commission_basis' => $payroll['basis_label'],
-                    'duree_minutes' => $payroll['duree_minutes'],
-                    'segment' => $payroll['segment'],
-                    'est_legacy' => $payroll['segment'] === 'NDCL',
-                    'is_subscription_lesson' => $lesson->subscriptionInstances->isNotEmpty(),
-                    'counted_in_payroll' => ! $markedUnpaid && $payroll['amount'] > 0,
-                    'status' => $lesson->status,
-                    'is_manual_override' => $lesson->montant !== null && $lesson->montant != $lesson->price,
-                    'non_paiement_reason' => $nonPaiementReason,
-                ];
-            });
-
-            // Abonnements payés durant la période. Seuls ceux sans cours relié comptent dans la paie
-            // (montant du carnet) ; dès qu'un cours y est relié, la paie passe par les cours.
-            $subscriptions = SubscriptionInstance::whereHas('subscription', function ($q) use ($clubId) {
-                $q->where('club_id', $clubId);
-            })
-                ->where(function ($q) use ($teacherId) {
-                    $q->where('teacher_id', $teacherId)
-                        ->orWhereHas('lessons', function ($query) use ($teacherId) {
-                            $query->where('teacher_id', $teacherId);
-                        });
-                })
-                ->whereBetween('date_paiement', [$startDate, $endDate])
-                ->whereNotNull('montant')
-                ->where('montant', '>', 0)
-                ->whereIn('status', ['active', 'completed'])
-                ->withCount('lessons')
-                ->with(['subscription', 'teacher.user'])
-                ->orderBy('date_paiement')
-                ->get()
-                ->map(function ($instance) use ($teacherId) {
-                    $counted = $instance->lessons_count === 0 && (int) $instance->teacher_id === $teacherId;
-                    $segment = $instance->est_legacy === false ? 'DCL' : 'NDCL';
-
-                    return [
-                        'id' => $instance->id,
-                        'type' => 'subscription',
-                        'date_paiement' => $instance->date_paiement ? $instance->date_paiement->format('Y-m-d') : null,
-                        'subscription_name' => $instance->subscription?->name ?? 'Abonnement',
-                        'montant' => (float) $instance->montant,
-                        'montant_initial' => (float) $instance->montant,
-                        'commission' => $counted ? $this->commissionCalculationService->calculateCommission($instance) : 0.0,
-                        'counted_in_payroll' => $counted,
-                        'payroll_note' => $counted ? null : 'Payé via les cours reliés à l\'abonnement',
-                        'segment' => $segment,
-                        'est_legacy' => $segment === 'NDCL',
-                        'status' => $instance->status,
-                        'is_manual_override' => false, // Les abonnements n'ont pas de montant initial différent
-                    ];
-                });
-
-            // Attente rémunérée entre cours : reprise telle quelle du rapport (même calcul).
-            $bundle = $this->commissionCalculationService->generatePayrollReportWithLines($year, $month, $clubId, $teacherId);
-            $reportRow = $bundle['report'][$teacherId] ?? null;
-            $totalAttente = collect($bundle['lines_by_teacher'][$teacherId] ?? [])
-                ->where('kind', 'inter_lesson_gap')
-                ->sum('amount');
-
-            $countedLessons = $lessons->where('counted_in_payroll', true);
-            $countedSubscriptions = $subscriptions->where('counted_in_payroll', true);
-            $totalLessons = $countedLessons->sum('commission');
-            $totalSubscriptions = $countedSubscriptions->sum('commission');
+            $snapshot = $this->snapshots->current($clubId, $year, $month);
+            if ($snapshot) {
+                // Mois validé : paiements tels qu'ils étaient à la validation, en lecture seule.
+                $data = $snapshot->payload['payments_by_teacher'][$teacherId]
+                    ?? $this->emptyTeacherPayments($year, $month, $teacherId);
+            } else {
+                $data = $this->reportService->teacherPayments($year, $month, $clubId, $teacherId);
+            }
 
             return response()->json([
                 'success' => true,
-                'data' => [
-                    'teacher_id' => $teacherId,
-                    'period' => [
-                        'year' => $year,
-                        'month' => $month,
-                        'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
-                    ],
-                    'lessons' => $lessons->values(),
-                    'subscriptions' => $subscriptions->values(),
-                    'totals' => [
-                        'total_lessons' => round($totalLessons, 2),
-                        'total_subscriptions' => round($totalSubscriptions, 2),
-                        'total_attente' => round($totalAttente, 2),
-                        'total_duree_attente_minutes' => (int) ($reportRow['total_duree_attente_minutes'] ?? 0),
-                        'total_commissions_dcl' => round((float) ($reportRow['total_commissions_dcl'] ?? 0), 2),
-                        'total_commissions_ndcl' => round((float) ($reportRow['total_commissions_ndcl'] ?? 0), 2),
-                        'total_a_payer' => round($totalLessons + $totalSubscriptions + $totalAttente, 2),
-                    ],
+                'data' => $data + [
+                    'read_only' => $snapshot !== null,
+                    'validation' => $this->validationSummary($snapshot),
                 ],
             ], 200);
 
@@ -690,6 +737,17 @@ class ClubPayrollController extends Controller
             ]);
 
             $updates = $request->input('updates', []);
+
+            // Mois validés : figés. Ni le mois affiché, ni le mois d'où vient un paiement, ni celui
+            // où il partirait (report, date modifiée) ne peuvent l'être.
+            $validatedMonths = $this->snapshots->currentSummaries($clubId)->keys()->flip()->all();
+            if (isset($validatedMonths[$year.'-'.$month])) {
+                return $this->monthValidatedResponse($year, $month);
+            }
+            if ($locked = $this->validatedMonthTouchedByUpdates($updates, $validatedMonths, $year, $month, $teacherId, $clubId)) {
+                return $this->monthValidatedResponse($locked[0], $locked[1]);
+            }
+
             $updated = [];
             $deferred = [];
 
@@ -852,6 +910,11 @@ class ClubPayrollController extends Controller
                 return $response;
             }
 
+            // Mois validé : ni recalcul ni réinitialisation des montants modifiés à la main.
+            if ($this->snapshots->isValidated($clubId, $year, $month)) {
+                return $this->monthValidatedResponse($year, $month);
+            }
+
             $request->validate([
                 'reset_manual_changes' => 'boolean',
             ]);
@@ -904,64 +967,245 @@ class ClubPayrollController extends Controller
     }
 
     /**
-     * Calculer les statistiques globales d'un rapport
+     * Valider un mois terminé : le rapport est figé en base (instantané) et relu tel quel ensuite.
+     * Admin du club seulement, confirmation par mot de passe ou code 2FA.
+     */
+    public function validateMonth(ValidateClubPayrollMonthRequest $request, int $year, int $month): JsonResponse
+    {
+        $clubId = $this->getClubId($request);
+        if (! $clubId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aucun club associé à cet utilisateur',
+            ], 403);
+        }
+
+        if ($response = $this->invalidPeriod($year, $month)) {
+            return $response;
+        }
+
+        if (! CommissionCalculationService::isPayrollPeriodValidatable($year, $month)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Seul un mois terminé peut être validé : le mois en cours est provisoire.',
+                'data' => ['code' => 'PAYROLL_MONTH_NOT_VALIDATABLE'],
+            ], 422);
+        }
+
+        // Contrôlé avant le secret : un code 2FA ne sert qu'une fois.
+        if ($this->snapshots->isValidated($clubId, $year, $month)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ce mois est déjà validé.',
+                'data' => ['code' => 'PAYROLL_MONTH_ALREADY_VALIDATED'],
+            ], 409);
+        }
+
+        $method = (string) $request->validated('confirmation_method');
+        if ($refusal = $this->refuseInvalidConfirmation($request, $clubId, $year, $month, 'validation')) {
+            return $refusal;
+        }
+
+        try {
+            $snapshot = $this->snapshots->validate($clubId, $year, $month, $request->user(), $method);
+        } catch (UniqueConstraintViolationException) {
+            // Validation concurrente (double clic, deux onglets) : la première l'emporte.
+            return response()->json([
+                'success' => false,
+                'message' => 'Ce mois est déjà validé.',
+                'data' => ['code' => 'PAYROLL_MONTH_ALREADY_VALIDATED'],
+            ], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mois validé : la paie de ce mois est figée.',
+            'data' => ['validation' => $this->validationSummary($snapshot)],
+        ], 201);
+    }
+
+    /**
+     * Dévalider un mois : motif obligatoire, confirmation forte. L'instantané est conservé en
+     * historique (qui, quand, motif, totaux avant) ; le mois redevient calculé avec les données du jour.
+     */
+    public function unvalidateMonth(UnvalidateClubPayrollMonthRequest $request, int $year, int $month): JsonResponse
+    {
+        $clubId = $this->getClubId($request);
+        if (! $clubId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aucun club associé à cet utilisateur',
+            ], 403);
+        }
+
+        if ($response = $this->invalidPeriod($year, $month)) {
+            return $response;
+        }
+
+        $snapshot = $this->snapshots->current($clubId, $year, $month);
+        if (! $snapshot) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ce mois n\'est pas validé.',
+                'data' => ['code' => 'PAYROLL_MONTH_NOT_VALIDATED'],
+            ], 404);
+        }
+
+        $method = (string) $request->validated('confirmation_method');
+        if ($refusal = $this->refuseInvalidConfirmation($request, $clubId, $year, $month, 'devalidation')) {
+            return $refusal;
+        }
+
+        $revoked = $this->snapshots->revoke($snapshot, $request->user(), $method, (string) $request->validated('reason'));
+        if (! $revoked) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ce mois n\'est plus validé.',
+                'data' => ['code' => 'PAYROLL_MONTH_NOT_VALIDATED'],
+            ], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Mois dévalidé : la paie de ce mois est de nouveau calculée avec les données du jour.',
+            'data' => ['revoked' => $this->validationSummary($revoked)],
+        ], 200);
+    }
+
+    /**
+     * Écart entre l'instantané d'un mois validé et un recalcul du jour, par enseignant.
+     * Lecture seule : rien n'est modifié.
+     */
+    public function compareMonth(Request $request, int $year, int $month): JsonResponse
+    {
+        $clubId = $this->getClubId($request);
+        if (! $clubId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Aucun club associé à cet utilisateur',
+            ], 403);
+        }
+
+        if ($response = $this->invalidPeriod($year, $month)) {
+            return $response;
+        }
+
+        $snapshot = $this->snapshots->current($clubId, $year, $month);
+        if (! $snapshot) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ce mois n\'est pas validé : il n\'y a rien à comparer.',
+                'data' => ['code' => 'PAYROLL_MONTH_NOT_VALIDATED'],
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->snapshots->compare($snapshot) + [
+                'validation' => $this->validationSummary($snapshot),
+            ],
+        ], 200);
+    }
+
+    /**
+     * Mot de passe ou code 2FA incorrect : refus journalisé (sans le secret).
+     */
+    private function refuseInvalidConfirmation(ValidateClubPayrollMonthRequest $request, int $clubId, int $year, int $month, string $action): ?JsonResponse
+    {
+        $method = (string) $request->validated('confirmation_method');
+        if ($this->confirmation->isValid(
+            $request->user(),
+            $method,
+            $request->validated('password'),
+            $request->validated('code'),
+        )) {
+            return null;
+        }
+
+        Log::warning('Paie club : confirmation refusée', [
+            'action' => $action,
+            'club_id' => $clubId,
+            'year' => $year,
+            'month' => $month,
+            'user_id' => $request->user()->id,
+            'method' => $method,
+            'ip' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'success' => false,
+            'message' => $method === SensitiveActionConfirmation::METHOD_TOTP
+                ? 'Code 2FA incorrect ou déjà utilisé.'
+                : 'Mot de passe incorrect.',
+            'data' => ['code' => 'PAYROLL_CONFIRMATION_INVALID'],
+        ], 422);
+    }
+
+    /**
+     * Premier mois validé que toucherait une mise à jour de paiement : mois actuel du paiement
+     * (date de paiement, sinon date du cours) ou mois où il partirait (validation, report, date
+     * modifiée). Null si aucun.
+     *
+     * @param  array<int, array<string, mixed>>  $updates
+     * @param  array<string, mixed>  $validatedMonths  clés « année-mois »
+     * @return array{0: int, 1: int}|null
+     */
+    private function validatedMonthTouchedByUpdates(array $updates, array $validatedMonths, int $year, int $month, int $teacherId, int $clubId): ?array
+    {
+        if ($validatedMonths === []) {
+            return null;
+        }
+
+        foreach ($updates as $update) {
+            $current = null;
+            if ($update['type'] === 'lesson') {
+                $lesson = \App\Models\Lesson::where('id', $update['id'])
+                    ->where('teacher_id', $teacherId)
+                    ->where('club_id', $clubId)
+                    ->first();
+                if (! $lesson) {
+                    continue;
+                }
+                $current = $lesson->date_paiement ?? $lesson->start_time;
+            } else {
+                $subscription = SubscriptionInstance::where('id', $update['id'])
+                    ->whereHas('subscription', fn ($q) => $q->where('club_id', $clubId))
+                    ->first();
+                if (! $subscription) {
+                    continue;
+                }
+                $current = $subscription->date_paiement;
+            }
+
+            $months = [];
+            if ($current) {
+                $months[] = Carbon::parse($current);
+            }
+            $target = match ($update['action']) {
+                'validate' => Carbon::create($year, $month, 1),
+                'defer' => Carbon::create($year, $month, 1)->addMonth(),
+                'modify' => ! empty($update['date_paiement']) ? Carbon::parse($update['date_paiement']) : null,
+                default => null,
+            };
+            if ($target) {
+                $months[] = $target;
+            }
+
+            foreach ($months as $date) {
+                if (isset($validatedMonths[$date->year.'-'.$date->month])) {
+                    return [(int) $date->year, (int) $date->month];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Calculer les statistiques globales d'un rapport (calcul du jour)
      */
     private function calculateStats(array $report, int $year, int $month, ?int $clubId = null): array
     {
-        $totalDcl = 0;
-        $totalNdcl = 0;
-        $totalAPayer = 0;
-        $totalMinutesCours = 0;
-        $totalMinutesAttente = 0;
-
-        foreach ($report as $data) {
-            $totalDcl += $data['total_commissions_dcl'] ?? 0;
-            $totalNdcl += $data['total_commissions_ndcl'] ?? 0;
-            $totalAPayer += $data['total_a_payer'];
-            $totalMinutesCours += (int) ($data['total_duree_cours_minutes'] ?? 0);
-            $totalMinutesAttente += (int) ($data['total_duree_attente_minutes'] ?? 0);
-        }
-
-        // Report du mois suivant (négatif, informatif) : cours donnés ce mois-ci mais reportés à un
-        // mois ultérieur (action « reporter »), au montant de paie du rapport (tarif horaire compris).
-        // Ils sont déjà hors du total à payer : on ne les retire pas une seconde fois (contrôle paie A1).
-        // Les paiements d'abonnement n'y figurent plus : rien ne distingue un paiement reporté d'un
-        // paiement normal du mois suivant.
-        $deferredAmount = $this->commissionCalculationService->computeDeferredLessonsAmount($year, $month, $clubId);
-        $reportMoisSuivant = $deferredAmount > 0 ? -$deferredAmount : 0.0;
-
-        // Total payé ce mois-ci = total à payer (les reports en sont déjà exclus).
-        $totalPaye = $totalAPayer;
-
-        // Paiements d'abonnement comptés dans la paie d'aucun enseignant (pas d'enseignant, aucun cours
-        // relié) : signalés au club, jamais attribués automatiquement (décision du 09/12/2026).
-        $unassigned = $clubId !== null
-            ? $this->commissionCalculationService->unassignedSubscriptionPayments($year, $month, $clubId)
-            : [];
-
-        $vhRounded = $totalMinutesCours > 0 ? round($totalMinutesCours / 60.0, 2) : 0.0;
-        $vhHuman = CommissionCalculationService::formatTotalMinutesAsFrenchHourLabel($totalMinutesCours);
-        $attenteHuman = CommissionCalculationService::formatTotalMinutesAsFrenchHourLabel($totalMinutesAttente);
-
-        return [
-            'nombre_enseignants' => count($report),
-            'total_commissions_dcl' => round($totalDcl, 2),
-            'total_commissions_ndcl' => round($totalNdcl, 2),
-            'total_a_payer' => round($totalAPayer, 2),
-            'total_duree_cours_minutes' => $totalMinutesCours,
-            'total_duree_cours_display' => $totalMinutesCours > 0 ? $totalMinutesCours.' min (séances)' : '0 min',
-            'total_duree_attente_minutes' => $totalMinutesAttente,
-            'total_duree_attente_display' => $totalMinutesAttente > 0
-                ? $attenteHuman.' (= '.$totalMinutesAttente.' min)'
-                : '0 h',
-            'total_heures_cours' => $vhRounded,
-            'total_heures_cours_display' => $totalMinutesCours > 0
-                ? $vhHuman.' (= '.$totalMinutesCours.' min)'
-                : '0 h',
-            'report_mois_suivant' => round($reportMoisSuivant, 2), // Négatif
-            'total_paye' => round($totalPaye, 2),
-            'abonnements_sans_enseignant' => count($unassigned),
-            'montant_abonnements_sans_enseignant' => round(array_sum(array_column($unassigned, 'montant')), 2),
-        ];
+        return $this->reportService->statistics($report, $year, $month, $clubId);
     }
 }
