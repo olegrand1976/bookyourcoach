@@ -25,6 +25,11 @@ simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtr
   mot de passe chiffré, confirmation forte, `mailbox:sync` (incrémentale, idempotente, `--dry-run`), HTML assaini,
   pièces jointes à la demande. Tâche `mailbox-sync` en pause sur Cloud Scheduler.
 
+- **Paie : rapports de prestations xlsx** (#61) : un fichier par enseignant et par mois (PhpSpreadsheet), même source
+  que l'écran « Paie » (instantané si le mois est validé), téléchargement unitaire ou zip, envoi par e-mail à contrôler
+  (journal `club_payroll_report_sends`, renvoi possible), section « Rapports de prestations reçus » côté enseignant.
+- **Messagerie : OVH Email Pro** (#62) : `pro1|pro2|pro3.mail.ovh.net` dans la liste fermée des serveurs IMAP.
+
 ### Corrigé
 - **Annulation par l'élève** (#54) : le bouton « Annuler ce cours » ne s'affichait jamais dans le planning
   (`start` vs `start_time`) ; délai réel lu via `GET /api/student/bookings/{id}/cancellation-policy` ; confirmation et
