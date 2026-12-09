@@ -18,6 +18,8 @@ set -euo pipefail
 COMMIT="${1:-HEAD}"
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
+# Clé de test de phpunit.xml (jamais une clé réelle), lue plutôt que recopiée.
+APP_KEY_TEST="$(grep -oE 'name="APP_KEY" value="[^"]+"' phpunit.xml | sed -E 's/.*value="([^"]+)"/\1/')"
 SHA="$(git rev-parse --verify "${COMMIT}^{commit}")"
 NOM="byc-pgschema-${SHA::12}-$$"
 WT="$(mktemp -d "${TMPDIR:-/tmp}/byc-pgschema-XXXXXX")"
@@ -61,7 +63,7 @@ etape "migrations MySQL"
 docker run --rm --network "$NOM" --user "$(id -u):$(id -g)" \
   -v "$WT:/var/www/html" -v "$CACHE_COMPOSER:/composer-cache" -w /var/www/html \
   -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer -e COMPOSER_CACHE_DIR=/composer-cache \
-  -e APP_ENV=testing -e APP_KEY=base64:NF8zLNLx17Ldvoq5Ki+aXvDhV95Jfcfo4T1NA8xND+E= \
+  -e APP_ENV=testing -e APP_KEY="$APP_KEY_TEST" \
   -e DB_CONNECTION=mysql -e DB_HOST="${NOM}-mysql" -e DB_PORT=3306 -e DB_DATABASE=testing \
   -e DB_USERNAME=root -e DB_PASSWORD=password \
   -e CACHE_STORE=array -e CACHE_DRIVER=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync -e LOG_CHANNEL=stderr \
