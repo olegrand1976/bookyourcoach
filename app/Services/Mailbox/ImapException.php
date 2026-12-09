@@ -17,6 +17,8 @@ final class ImapException extends RuntimeException
 
     public const PROTOCOL = 'protocol';
 
+    public const UNSUPPORTED = 'unsupported';
+
     public function __construct(public readonly string $kind, string $message, ?Throwable $previous = null)
     {
         parent::__construct($message, 0, $previous);
@@ -30,6 +32,11 @@ final class ImapException extends RuntimeException
     public static function unreachable(?Throwable $previous = null): self
     {
         return new self(self::UNREACHABLE, 'Serveur de la boîte injoignable : vérifiez l\'adresse du serveur et le port, ou réessayez plus tard.', $previous);
+    }
+
+    public static function unsupported(?Throwable $previous = null): self
+    {
+        return new self(self::UNSUPPORTED, 'Le serveur de la boîte ne permet pas de déplacer un e-mail sans risque (extension MOVE absente) : faites-le dans la boîte.', $previous);
     }
 
     public static function protocol(?Throwable $previous = null): self

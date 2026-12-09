@@ -26,8 +26,11 @@ class ForceJsonResponse
         // Forcer le header Accept pour les requêtes API
         if ($request->is('api/*')) {
             $request->headers->set('Accept', 'application/json');
-            // Ne pas forcer Content-Type sur les requêtes sans body
-            if ($request->hasHeader('Content-Type')) {
+            // Ne pas forcer Content-Type sur les requêtes sans body, ni sur un envoi de
+            // fichiers (multipart/form-data) : déclaré JSON, Laravel lirait le corps comme du
+            // JSON et perdrait tous les champs du formulaire.
+            if ($request->hasHeader('Content-Type')
+                && ! str_starts_with(strtolower((string) $request->header('Content-Type')), 'multipart/form-data')) {
                 $request->headers->set('Content-Type', 'application/json; charset=utf-8');
             }
         }

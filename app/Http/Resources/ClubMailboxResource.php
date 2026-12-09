@@ -32,6 +32,16 @@ class ClubMailboxResource extends JsonResource
             'last_error_at' => $this->last_error_at?->toIso8601String(),
             'last_synced_at' => $this->last_synced_at?->toIso8601String(),
             'connected_at' => $this->connected_at?->toIso8601String(),
+            // Lot 3 : envoi par le serveur du même fournisseur, signature du club.
+            'can_send' => $this->resource->smtpCredentials() !== null,
+            'smtp_host' => $this->resource->smtpCredentials()?->host,
+            'signature_html' => $this->signature_html,
+            // Lot 4 : dossiers reconnus dans la boîte (après la première action ou le premier envoi).
+            'folders' => [
+                'sent' => $this->sent_folder,
+                'trash' => $this->trash_folder,
+                'archive' => $this->archive_folder,
+            ],
             'messages_count' => $this->whenCounted('messages'),
             'unread_count' => $this->when(isset($this->unread_count), fn () => (int) $this->unread_count),
         ];

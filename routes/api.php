@@ -339,14 +339,33 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
     Route::get('/closure-days/impact', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'impact']);
     Route::post('/closure-days', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'upsert'])->middleware('throttle:club-closure');
 
-    // Boîte e-mail commune du club (messagerie miroir, lot 1 : lecture) — responsables du club
+    // Boîte e-mail commune du club (messagerie miroir, docs/SPEC_MESSAGERIE_MIROIR.md) — responsables du club
     Route::prefix('mailbox')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\ClubMailboxController::class, 'show']);
         Route::post('/', [\App\Http\Controllers\Api\ClubMailboxController::class, 'connect'])->middleware('throttle:club-mailbox');
         Route::post('/disconnect', [\App\Http\Controllers\Api\ClubMailboxController::class, 'disconnect'])->middleware('throttle:club-mailbox');
         Route::post('/sync', [\App\Http\Controllers\Api\ClubMailboxController::class, 'sync'])->middleware('throttle:club-mailbox-sync');
+        Route::get('/counters', [\App\Http\Controllers\Api\ClubMailboxController::class, 'counters']);
+        Route::get('/folders', [\App\Http\Controllers\Api\ClubMailboxController::class, 'folders'])->middleware('throttle:club-mailbox-action');
+        Route::put('/signature', [\App\Http\Controllers\Api\ClubMailboxController::class, 'signature']);
+        Route::match(['get', 'put'], '/notification-settings', [\App\Http\Controllers\Api\ClubMailboxController::class, 'notificationSettings']);
+        Route::get('/assignees', [\App\Http\Controllers\Api\ClubMailboxLinkController::class, 'assignees']);
+        Route::get('/link/students', [\App\Http\Controllers\Api\ClubMailboxLinkController::class, 'students']);
+        Route::get('/link/lessons', [\App\Http\Controllers\Api\ClubMailboxLinkController::class, 'lessons']);
+        Route::post('/send', [\App\Http\Controllers\Api\ClubMailboxSendController::class, 'send'])->middleware('throttle:club-mailbox-send');
+        Route::get('/sent', [\App\Http\Controllers\Api\ClubMailboxSendController::class, 'index']);
         Route::get('/messages', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'index']);
         Route::get('/messages/{id}', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'show'])->whereNumber('id');
+        Route::patch('/messages/{id}', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'update'])->whereNumber('id');
+        Route::get('/messages/{id}/draft', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'draft'])->whereNumber('id');
+        Route::post('/messages/{id}/seen', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'seen'])
+            ->whereNumber('id')->middleware('throttle:club-mailbox-action');
+        Route::post('/messages/{id}/archive', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'archive'])
+            ->whereNumber('id')->middleware('throttle:club-mailbox-action');
+        Route::post('/messages/{id}/trash', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'trash'])
+            ->whereNumber('id')->middleware('throttle:club-mailbox-action');
+        Route::post('/messages/{id}/move', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'move'])
+            ->whereNumber('id')->middleware('throttle:club-mailbox-action');
         Route::get('/messages/{id}/attachments/{index}', [\App\Http\Controllers\Api\ClubMailboxMessageController::class, 'attachment'])
             ->whereNumber('id')->whereNumber('index')->middleware('throttle:club-mailbox-attachment');
     });

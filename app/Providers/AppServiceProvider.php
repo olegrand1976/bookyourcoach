@@ -28,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\App\Services\Mailbox\ImapGateway::class, fn () => new \App\Services\Mailbox\ImapEngineGateway(
             (int) config('bookyourcoach.mailbox.timeout_seconds', 20),
         ));
+        $this->app->bind(\App\Services\Mailbox\SmtpGateway::class, fn () => new \App\Services\Mailbox\SymfonySmtpGateway(
+            max(10, (int) config('bookyourcoach.mailbox.timeout_seconds', 20)),
+        ));
         $this->app->bind(\App\Services\Mailbox\MailHtmlSanitizer::class, fn () => new \App\Services\Mailbox\MailHtmlSanitizer(
             max(10_000, (int) config('bookyourcoach.mailbox.body_max_bytes', 1_000_000)) + 1_000,
         ));
@@ -161,6 +164,22 @@ class AppServiceProvider extends ServiceProvider
         });
         RateLimiter::for('club-mailbox-attachment', function (Request $request) {
             return Limit::perMinute(30)->by('club-mailbox-attachment:' . optional($request->user())->id);
+        });
+        // Actions écrites dans la boîte (lu / non lu, archiver, déplacer, supprimer) : une
+        // connexion IMAP courte chacune.
+        RateLimiter::for('club-mailbox-action', function (Request $request) {
+            return Limit::perMinute(60)->by('club-mailbox-action:' . optional($request->user())->id);
+        });
+        // Envoi par la boîte : par responsable et par minute, et par club et par jour.
+        RateLimiter::for('club-mailbox-send', function (Request $request) {
+            $clubId = app(\App\Services\Mailbox\ClubMailboxAccess::class)->adminClub($request->user())?->id;
+
+            return [
+                Limit::perMinute(max(1, (int) config('bookyourcoach.mailbox.send_per_minute', 10)))
+                    ->by('club-mailbox-send:user:' . optional($request->user())->id),
+                Limit::perDay(max(1, (int) config('bookyourcoach.mailbox.send_per_day_per_club', 300)))
+                    ->by('club-mailbox-send:club:' . ($clubId ?? 'none')),
+            ];
         });
     }
 

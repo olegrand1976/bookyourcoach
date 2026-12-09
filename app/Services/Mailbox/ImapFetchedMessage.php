@@ -13,6 +13,7 @@ final class ImapFetchedMessage
      * @param  list<ImapAddress>  $to
      * @param  list<ImapAddress>  $cc
      * @param  list<ImapAttachmentInfo>  $attachments
+     * @param  list<ImapAddress>  $replyTo
      */
     public function __construct(
         public readonly int $uid,
@@ -27,5 +28,7 @@ final class ImapFetchedMessage
         public readonly array $attachments,
         public readonly bool $seen = false,
         public readonly ?int $size = null,
+        public readonly array $replyTo = [],
+        public readonly ?string $references = null,
     ) {}
 }

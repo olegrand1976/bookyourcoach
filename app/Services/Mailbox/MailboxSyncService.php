@@ -4,6 +4,7 @@ namespace App\Services\Mailbox;
 
 use App\Models\ClubMailbox;
 use App\Models\ClubMailboxMessage;
+use App\Models\ClubMailboxSentMessage;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -26,9 +27,13 @@ class MailboxSyncService
 {
     private const FETCH_CHUNK = 10;
 
+    /** @var list<int> e-mails copiés pendant ce passage et à signaler aux responsables */
+    private array $notifiable = [];
+
     public function __construct(
         private readonly ImapGateway $gateway,
         private readonly MailHtmlSanitizer $sanitizer,
+        private readonly MailboxNotifier $notifier,
     ) {}
 
     public function sync(ClubMailbox $mailbox, bool $dryRun = false): MailboxSyncReport
@@ -39,6 +44,7 @@ class MailboxSyncService
         }
 
         $session = null;
+        $this->notifiable = [];
         try {
             $session = $this->gateway->open($mailbox->credentials());
             $report = $this->run($mailbox, $session, $dryRun);
@@ -50,6 +56,18 @@ class MailboxSyncService
                     'last_error_at' => null,
                     'last_synced_at' => now(),
                 ])->save();
+
+                // Après la copie : pastille, cloche et e-mail selon le réglage de chacun.
+                // Un échec de notification ne fait jamais échouer la synchro.
+                try {
+                    $this->notifier->afterSync($mailbox, $this->notifiable);
+                } catch (\Throwable $e) {
+                    Log::warning('Boîte e-mail du club : notification des nouveaux e-mails en échec', [
+                        'club_id' => $mailbox->club_id,
+                        'club_mailbox_id' => $mailbox->id,
+                        'cause' => $e::class,
+                    ]);
+                }
             }
 
             return $report;
@@ -87,14 +105,20 @@ class MailboxSyncService
         $initialSince = now()->subDays(max(1, $this->config('initial_days', 30)));
 
         $changed = $mailbox->uid_validity !== null && $mailbox->uid_validity !== $status->uidValidity;
-        $readByMessageId = [];
+        // Premier passage ou copie refaite : rien n'est « nouveau » pour les responsables.
+        $notify = ! $changed && $mailbox->uid_validity !== null;
+        $previousByMessageId = [];
 
         if (! $dryRun && ($changed || $mailbox->uid_validity === null)) {
             if ($changed) {
-                // L'état « lu » local survit au changement d'UIDVALIDITY, par Message-ID.
-                $readByMessageId = $mailbox->messages()
-                    ->whereNotNull('read_at')->whereNotNull('message_id')
-                    ->pluck('read_at', 'message_id')->all();
+                // L'état « lu » local et le métier (statut, attribution, note, rattachements)
+                // survivent au changement d'UIDVALIDITY, par Message-ID.
+                $previousByMessageId = $mailbox->messages()
+                    ->whereNotNull('message_id')
+                    ->get(array_merge(['message_id', 'read_at', 'read_by_user_id'], ClubMailboxMessage::WORKFLOW_FIELDS))
+                    ->keyBy('message_id')
+                    ->map(fn (ClubMailboxMessage $m) => $m->getAttributes())
+                    ->all();
             }
 
             DB::transaction(function () use ($mailbox, $status, $changed, $initialSince) {
@@ -132,14 +156,14 @@ class MailboxSyncService
         foreach (array_chunk($batch, self::FETCH_CHUNK) as $chunk) {
             $messages = $session->fetchMessages($chunk);
 
-            $continue = DB::transaction(function () use ($mailbox, $messages, $chunk, $status, $readByMessageId) {
+            $continue = DB::transaction(function () use ($mailbox, $messages, $chunk, $status, $previousByMessageId, $notify) {
                 // Boîte déconnectée pendant le passage : on s'arrête sans rien écrire.
                 if (! ClubMailbox::query()->whereKey($mailbox->id)->lockForUpdate()->exists()) {
                     return false;
                 }
 
                 foreach ($messages as $message) {
-                    $this->store($mailbox, $status->uidValidity, $message, $readByMessageId);
+                    $this->store($mailbox, $status->uidValidity, $message, $previousByMessageId, $notify);
                 }
                 $mailbox->forceFill(['last_uid' => max($chunk)])->save();
 
@@ -162,6 +186,14 @@ class MailboxSyncService
         }
 
         $purged = $this->purgeQuery($mailbox)?->delete() ?? 0;
+        // Journal des envois : même durée de conservation que la copie.
+        if (($days = $this->config('retention_days', 90)) > 0) {
+            ClubMailboxSentMessage::query()
+                ->where('club_id', $mailbox->club_id)
+                ->where('club_mailbox_id', $mailbox->id)
+                ->where('sent_at', '<', now()->subDays($days))
+                ->delete();
+        }
 
         return new MailboxSyncReport(
             MailboxSyncReport::OK,
@@ -201,9 +233,9 @@ class MailboxSyncService
     }
 
     /**
-     * @param  array<string, mixed>  $readByMessageId
+     * @param  array<string, array<string, mixed>>  $previousByMessageId  e-mails d'avant un changement d'UIDVALIDITY
      */
-    private function store(ClubMailbox $mailbox, int $uidValidity, ImapFetchedMessage $message, array $readByMessageId): void
+    private function store(ClubMailbox $mailbox, int $uidValidity, ImapFetchedMessage $message, array $previousByMessageId, bool $notify): void
     {
         $max = max(10_000, $this->config('body_max_bytes', 1_000_000));
         [$html, $htmlCut] = $this->cut($message->html, $max);
@@ -239,16 +271,44 @@ class MailboxSyncService
                 'size' => $a->size,
             ], $message->attachments),
             'size' => $message->size,
+            'reply_to_addresses' => $message->replyTo === [] ? null : $this->addresses($message->replyTo),
+            'references_header' => $this->limit($message->references, 4000),
         ]);
 
         // État « lu » local : à la première copie, celui de la boîte ; ensuite, celui d'activibe.
-        if (! $row->exists) {
-            $row->read_at = ($messageId && isset($readByMessageId[$messageId]))
-                ? $readByMessageId[$messageId]
-                : ($message->seen ? now() : null);
+        $isNew = ! $row->exists;
+        $previous = ($messageId !== null && isset($previousByMessageId[$messageId])) ? $previousByMessageId[$messageId] : null;
+        if ($isNew) {
+            if ($previous !== null) {
+                $row->forceFill(array_intersect_key($previous, array_flip(array_merge(['read_at', 'read_by_user_id'], ClubMailboxMessage::WORKFLOW_FIELDS))));
+            } else {
+                $row->read_at = $message->seen ? now() : null;
+            }
         }
 
         $row->save();
+
+        if ($isNew && $notify && $previous === null && $row->read_at === null && $this->isRecent($mailbox, $row->received_at)) {
+            $this->notifiable[] = (int) $row->id;
+        }
+    }
+
+    /**
+     * Arrivé depuis la connexion de la boîte (marge d'une heure pour l'horloge de
+     * l'expéditeur) et depuis moins d'un jour : les e-mails plus anciens de la copie
+     * initiale, étalée sur plusieurs passages, ne sont pas signalés comme nouveaux.
+     */
+    private function isRecent(ClubMailbox $mailbox, ?CarbonInterface $receivedAt): bool
+    {
+        if ($receivedAt === null) {
+            return false;
+        }
+        $threshold = now()->subDay();
+        if ($mailbox->connected_at !== null && $mailbox->connected_at->copy()->subHour()->greaterThan($threshold)) {
+            $threshold = $mailbox->connected_at->copy()->subHour();
+        }
+
+        return $receivedAt->greaterThanOrEqualTo($threshold);
     }
 
     /**
