@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Support\Sql;
 use Carbon\Carbon;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Date calendaire d'un cours (jour local club) — source unique pour fermetures, filtres API et récurrence.
@@ -43,9 +45,9 @@ class LessonCalendarDate
      */
     public static function sqlDateExpression(string $qualifiedColumn, ?Connection $connection = null): string
     {
-        $driver = $connection?->getDriverName() ?? 'mysql';
+        $connection ??= DB::connection();
 
-        if ($driver === 'sqlite') {
+        if ($connection->getDriverName() === 'sqlite') {
             return "DATE({$qualifiedColumn})";
         }
 
@@ -53,10 +55,10 @@ class LessonCalendarDate
         $calendarTz = self::timezone();
 
         if ($storageTz === $calendarTz) {
-            return "DATE({$qualifiedColumn})";
+            return Sql::date($qualifiedColumn, $connection);
         }
 
-        return "DATE(CONVERT_TZ({$qualifiedColumn}, '{$storageTz}', '{$calendarTz}'))";
+        return Sql::date(Sql::convertirFuseau($qualifiedColumn, $storageTz, $calendarTz, $connection), $connection);
     }
 
     /**

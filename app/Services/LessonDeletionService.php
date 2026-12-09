@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Sql;
 use App\Models\Lesson;
 use App\Models\SubscriptionInstance;
 use Carbon\Carbon;
@@ -197,16 +198,9 @@ class LessonDeletionService
         $query = $subscriptionInstance->lessons()
             ->where('lessons.start_time', '>', $pivotDateTime)
             ->where('lessons.id', '!=', $referenceLesson->id)
-            ->when(
-                DB::connection()->getDriverName() === 'sqlite',
-                fn ($q) => $q->whereRaw(
-                    "CAST(strftime('%w', lessons.start_time) AS INTEGER) = ?",
-                    [$lessonDayOfWeekCarbon]
-                ),
-                fn ($q) => $q->whereRaw('DAYOFWEEK(lessons.start_time) = ?', [$lessonDayOfWeekMySQL])
-            )
-            ->whereRaw('TIME(lessons.start_time) = ?', [$lessonStartTime])
-            ->whereRaw('TIME(lessons.end_time) = ?', [$lessonEndTime])
+            ->whereRaw(Sql::jourSemaine('lessons.start_time').' = ?', [$lessonDayOfWeekMySQL])
+            ->whereRaw(Sql::heure('lessons.start_time').' = ?', [$lessonStartTime])
+            ->whereRaw(Sql::heure('lessons.end_time').' = ?', [$lessonEndTime])
             ->where('lessons.club_id', $referenceLesson->club_id);
 
         // Suppression / annulation : couple élève + enseignant uniquement

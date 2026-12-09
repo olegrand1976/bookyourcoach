@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Sql;
 use App\Models\ClubClosureDay;
 use App\Models\Lesson;
 use App\Models\LessonReplacement;
@@ -168,7 +169,7 @@ class CommissionCalculationService
         if (! $includeMarkedUnpaid) {
             $query->where(function ($q) {
                 $q->whereNull('notes')
-                    ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
+                    ->orWhereNotLike('notes', '%[NON PAYÉ]%');
             });
         }
 
@@ -262,7 +263,7 @@ class CommissionCalculationService
             ->where('date_paiement', '>', $endDate)
             ->where(function ($q) {
                 $q->whereNull('notes')
-                    ->orWhere('notes', 'not like', '%[NON PAYÉ]%');
+                    ->orWhereNotLike('notes', '%[NON PAYÉ]%');
             })
             ->with(['teacher.clubs', 'courseType', 'subscriptionInstances.subscription.template']);
 
@@ -1210,15 +1211,13 @@ class CommissionCalculationService
     }
 
     /**
-     * « année, mois » d'une colonne date, compatible MySQL et SQLite (tests).
+     * « année, mois » d'une colonne date, compatible MySQL, PostgreSQL et SQLite (tests).
      */
     private function yearMonthSelect(Builder $query, string $column): string
     {
-        if ($query->getConnection()->getDriverName() === 'sqlite') {
-            return "CAST(strftime('%Y', {$column}) AS INTEGER) as year, CAST(strftime('%m', {$column}) AS INTEGER) as month";
-        }
+        $connexion = $query->getConnection();
 
-        return "YEAR({$column}) as year, MONTH({$column}) as month";
+        return Sql::annee($column, $connexion).' as year, '.Sql::mois($column, $connexion).' as month';
     }
 
     /**

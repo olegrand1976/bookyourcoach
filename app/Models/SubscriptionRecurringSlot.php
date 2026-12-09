@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Sql;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -203,33 +204,11 @@ class SubscriptionRecurringSlot extends Model
     {
         $max = $maxMinutes ?? self::MAX_LESSON_LIKE_WINDOW_MINUTES;
         $maxSeconds = $max * 60;
-        $driver = DB::connection()->getDriverName();
+        // Colonnes qualifiées : la portée sert aussi dans des jointures (SQLite : calcul sur le texte HH:MM:SS).
+        $table = $query->getModel()->getTable();
+        $duree = Sql::dureeSecondes("{$table}.end_time", "{$table}.start_time");
 
-        if (in_array($driver, ['mysql', 'mariadb'], true)) {
-            return $query->whereRaw(
-                'TIME_TO_SEC(TIMEDIFF(end_time, start_time)) > 0 AND TIME_TO_SEC(TIMEDIFF(end_time, start_time)) <= ?',
-                [$maxSeconds]
-            );
-        }
-
-        if ($driver === 'sqlite') {
-            // julianday('1970-01-01 ' || time) est fragile avec les TIME Laravel/SQLite en requêtes Eloquent
-            // (sélection vide alors que les mêmes colonnes passent en SQL brut). On dérive la durée en secondes.
-            $table = $query->getModel()->getTable();
-
-            return $query->whereRaw(
-                "((substr({$table}.end_time, 1, 2) * 3600 + substr({$table}.end_time, 4, 2) * 60 + substr({$table}.end_time, 7, 2))
-                 - (substr({$table}.start_time, 1, 2) * 3600 + substr({$table}.start_time, 4, 2) * 60 + substr({$table}.start_time, 7, 2))) > 0
-                 AND ((substr({$table}.end_time, 1, 2) * 3600 + substr({$table}.end_time, 4, 2) * 60 + substr({$table}.end_time, 7, 2))
-                 - (substr({$table}.start_time, 1, 2) * 3600 + substr({$table}.start_time, 4, 2) * 60 + substr({$table}.start_time, 7, 2))) <= ?",
-                [$maxSeconds]
-            );
-        }
-
-        return $query->whereRaw(
-            'TIME_TO_SEC(TIMEDIFF(end_time, start_time)) > 0 AND TIME_TO_SEC(TIMEDIFF(end_time, start_time)) <= ?',
-            [$maxSeconds]
-        );
+        return $query->whereRaw("{$duree} > 0 AND {$duree} <= ?", [$maxSeconds]);
     }
 
     /**

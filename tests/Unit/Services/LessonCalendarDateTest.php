@@ -25,8 +25,9 @@ class LessonCalendarDateTest extends TestCase
     #[Test]
     public function sql_date_expression_uses_date_on_sqlite(): void
     {
+        // DATE(x) sur SQLite et MySQL, CAST(x AS date) sur PostgreSQL (docs/chantiers/MIGRATION_POSTGRESQL.md).
         $this->assertSame(
-            'DATE(lessons.start_time)',
+            \App\Support\Sql::date('lessons.start_time'),
             LessonCalendarDate::sqlDateExpression('lessons.start_time', \DB::connection())
         );
     }
@@ -41,8 +42,9 @@ class LessonCalendarDateTest extends TestCase
 
         $this->assertSame('Europe/Paris', LessonCalendarDate::timezone());
         $this->assertSame('Europe/Paris', LessonCalendarDate::dbStorageTimezone());
+        // DATE(x) sur SQLite et MySQL, CAST(x AS date) sur PostgreSQL (docs/chantiers/MIGRATION_POSTGRESQL.md).
         $this->assertSame(
-            'DATE(lessons.start_time)',
+            \App\Support\Sql::date('lessons.start_time'),
             LessonCalendarDate::sqlDateExpression('lessons.start_time', \DB::connection())
         );
     }

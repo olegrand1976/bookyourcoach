@@ -105,9 +105,9 @@ class ClubLessonActionLogController extends Controller
         if (! empty($validated['search'])) {
             $term = '%' . addcslashes($validated['search'], '%_\\') . '%';
             $query->where(function ($q) use ($term) {
-                $q->whereHas('student.user', fn ($u) => $u->where('name', 'like', $term))
-                    ->orWhereHas('performedByUser', fn ($u) => $u->where('name', 'like', $term))
-                    ->orWhere('meta->student_names', 'like', $term);
+                $q->whereHas('student.user', fn ($u) => $u->whereLike('name', $term))
+                    ->orWhereHas('performedByUser', fn ($u) => $u->whereLike('name', $term))
+                    ->orWhereLike('meta->student_names', $term);
             });
         }
 
