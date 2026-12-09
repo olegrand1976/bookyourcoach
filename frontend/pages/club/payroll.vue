@@ -237,6 +237,7 @@
                 <p class="text-2xl font-bold" :class="(selectedReport.statistics?.report_mois_suivant || 0) < 0 ? 'text-red-600' : 'text-gray-900'">
                   {{ formatCurrency(selectedReport.statistics?.report_mois_suivant || 0) }}
                 </p>
+                <p class="text-xs text-gray-500 mt-1">Cours du mois reportés, déjà hors du total</p>
               </div>
             </div>
           </div>
@@ -250,7 +251,7 @@
               </div>
               <div class="ml-4">
                 <p class="text-sm font-medium text-gray-600">Total Payé (€)</p>
-                <p class="text-2xl font-bold text-gray-900">{{ formatCurrency(selectedReport.statistics?.total_paye || selectedReport.statistics?.total_a_payer || 0) }}</p>
+                <p class="text-2xl font-bold text-gray-900">{{ formatCurrency(selectedReport.statistics?.total_paye ?? selectedReport.statistics?.total_a_payer ?? 0) }}</p>
               </div>
             </div>
           </div>

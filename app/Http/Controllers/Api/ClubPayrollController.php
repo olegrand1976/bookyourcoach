@@ -3,18 +3,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Services\CommissionCalculationService;
 use App\Models\SubscriptionInstance;
-use Illuminate\Http\Request;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\DB;
+use App\Services\CommissionCalculationService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Contrôleur pour la gestion des rapports de paie pour les clubs
- * 
+ *
  * Permet aux clubs de :
  * - Générer des rapports de paie mensuels pour leurs enseignants
  * - Consulter les rapports existants
@@ -35,8 +35,8 @@ class ClubPayrollController extends Controller
     private function getClubId(Request $request): ?int
     {
         $user = $request->user();
-        
-        if (!$user || $user->role !== 'club') {
+
+        if (! $user || $user->role !== 'club') {
             return null;
         }
 
@@ -65,19 +65,16 @@ class ClubPayrollController extends Controller
 
     /**
      * Générer un rapport de paie pour une période donnée
-     * 
-     * @param Request $request
-     * @return JsonResponse
      */
     public function generate(Request $request): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -103,12 +100,12 @@ class ClubPayrollController extends Controller
             $filename = "payroll_club_{$clubId}_{$year}_{$month}.json";
             Storage::put("payroll_reports/clubs/{$filename}", json_encode($report, JSON_PRETTY_PRINT));
 
-            Log::info("Rapport de paie généré pour le club", [
+            Log::info('Rapport de paie généré pour le club', [
                 'club_id' => $clubId,
                 'year' => $year,
                 'month' => $month,
                 'teachers_count' => count($report),
-                'total_amount' => $stats['total_a_payer']
+                'total_amount' => $stats['total_a_payer'],
             ]);
 
             return response()->json([
@@ -123,45 +120,42 @@ class ClubPayrollController extends Controller
                         'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
                     ],
                     'generated_at' => now()->toDateTimeString(),
-                ]
+                ],
             ], 200);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur de validation',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
 
         } catch (\Exception $e) {
-            Log::error("Erreur lors de la génération du rapport de paie", [
+            Log::error('Erreur lors de la génération du rapport de paie', [
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
+                'trace' => $e->getTraceAsString(),
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de la génération du rapport',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Récupérer les rapports de paie disponibles pour le club
-     * 
-     * @param Request $request
-     * @return JsonResponse
      */
     public function getReports(Request $request): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -193,17 +187,17 @@ class ClubPayrollController extends Controller
                 // Sinon, déterminer les périodes disponibles à partir des données en base ET des rapports générés
                 // 1. Obtenir les périodes avec des cours
                 $availablePeriods = $this->commissionCalculationService->getAvailableReportPeriods($clubId);
-                
+
                 // 2. Obtenir aussi les périodes des rapports générés dans le storage (même sans cours)
-                $files = Storage::files("payroll_reports/clubs");
+                $files = Storage::files('payroll_reports/clubs');
                 $generatedPeriods = [];
-                
+
                 foreach ($files as $file) {
-                    if (preg_match('/payroll_club_' . $clubId . '_(\d{4})_(\d{1,2})\.json/', $file, $matches)) {
-                        $fileYear = (int)$matches[1];
-                        $fileMonth = (int)$matches[2];
-                        $key = $fileYear . '-' . $fileMonth;
-                        
+                    if (preg_match('/payroll_club_'.$clubId.'_(\d{4})_(\d{1,2})\.json/', $file, $matches)) {
+                        $fileYear = (int) $matches[1];
+                        $fileMonth = (int) $matches[2];
+                        $key = $fileYear.'-'.$fileMonth;
+
                         // Vérifier si cette période n'est pas déjà dans availablePeriods
                         $exists = false;
                         foreach ($availablePeriods as $period) {
@@ -212,7 +206,7 @@ class ClubPayrollController extends Controller
                                 break;
                             }
                         }
-                        
+
                         if (! $exists && ! CommissionCalculationService::isPayrollPeriodInFuture($fileYear, $fileMonth)) {
                             $generatedPeriods[$key] = [
                                 'year' => $fileYear,
@@ -221,10 +215,10 @@ class ClubPayrollController extends Controller
                         }
                     }
                 }
-                
+
                 // Combiner les deux listes
                 $allPeriods = array_merge($availablePeriods, array_values($generatedPeriods));
-                
+
                 // Pour chaque période, régénérer le rapport avec les données actuelles
                 foreach ($allPeriods as $period) {
                     $periodYear = (int) $period['year'];
@@ -249,49 +243,45 @@ class ClubPayrollController extends Controller
                 }
 
                 // Trier par année et mois (plus récent en premier)
-                usort($reports, function($a, $b) {
+                usort($reports, function ($a, $b) {
                     if ($a['year'] === $b['year']) {
                         return $b['month'] - $a['month'];
                     }
+
                     return $b['year'] - $a['year'];
                 });
             }
 
             return response()->json([
                 'success' => true,
-                'data' => $reports
+                'data' => $reports,
             ], 200);
 
         } catch (\Exception $e) {
-            Log::error("Erreur lors de la récupération des rapports", [
-                'error' => $e->getMessage()
+            Log::error('Erreur lors de la récupération des rapports', [
+                'error' => $e->getMessage(),
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de la récupération des rapports',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Récupérer un rapport détaillé pour une période spécifique
-     * 
-     * @param Request $request
-     * @param int $year
-     * @param int $month
-     * @return JsonResponse
      */
     public function getReportDetails(Request $request, int $year, int $month): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -299,7 +289,7 @@ class ClubPayrollController extends Controller
             if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Période invalide'
+                    'message' => 'Période invalide',
                 ], 422);
             }
 
@@ -323,20 +313,20 @@ class ClubPayrollController extends Controller
                         'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
                     ],
                     'generated_at' => now()->toDateTimeString(),
-                ]
+                ],
             ], 200);
 
         } catch (\Exception $e) {
-            Log::error("Erreur lors de la récupération du rapport détaillé", [
+            Log::error('Erreur lors de la récupération du rapport détaillé', [
                 'error' => $e->getMessage(),
                 'year' => $year,
-                'month' => $month
+                'month' => $month,
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de la récupération du rapport',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -397,21 +387,18 @@ class ClubPayrollController extends Controller
 
     /**
      * Exporter un rapport en CSV
-     * 
-     * @param Request $request
-     * @param int $year
-     * @param int $month
+     *
      * @return \Symfony\Component\HttpFoundation\StreamedResponse|JsonResponse
      */
     public function exportCsv(Request $request, int $year, int $month)
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -419,7 +406,7 @@ class ClubPayrollController extends Controller
             if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Période invalide'
+                    'message' => 'Période invalide',
                 ], 422);
             }
 
@@ -437,10 +424,10 @@ class ClubPayrollController extends Controller
 
             return response()->streamDownload(function () use ($report, $bom) {
                 $handle = fopen('php://output', 'w');
-                
+
                 // BOM UTF-8
                 fwrite($handle, $bom);
-                
+
                 // En-têtes CSV
                 fputcsv($handle, [
                     'ID Enseignant',
@@ -480,13 +467,13 @@ class ClubPayrollController extends Controller
             Log::error("Erreur lors de l'export CSV", [
                 'error' => $e->getMessage(),
                 'year' => $year,
-                'month' => $month
+                'month' => $month,
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de l\'export CSV',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -494,22 +481,16 @@ class ClubPayrollController extends Controller
     /**
      * Récupérer les détails des paiements pour un enseignant dans une période
      * Inclut les cours individuels et les abonnements avec leurs détails
-     * 
-     * @param Request $request
-     * @param int $year
-     * @param int $month
-     * @param int $teacherId
-     * @return JsonResponse
      */
     public function getTeacherPaymentsDetails(Request $request, int $year, int $month, int $teacherId): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -517,7 +498,7 @@ class ClubPayrollController extends Controller
             if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Période invalide'
+                    'message' => 'Période invalide',
                 ], 422);
             }
 
@@ -528,34 +509,13 @@ class ClubPayrollController extends Controller
             $startDate = Carbon::create($year, $month, 1)->startOfMonth();
             $endDate = Carbon::create($year, $month, 1)->endOfMonth();
 
-            // Récupérer TOUS les cours individuels de l'enseignant sur la période
-            // (pas seulement ceux avec date_paiement, pour permettre la gestion complète)
-            $lessons = \App\Models\Lesson::where('teacher_id', $teacherId)
-                ->where('club_id', $clubId)
-                ->whereIn('status', ['confirmed', 'completed'])
-                ->whereDoesntHave('subscriptionInstances')
-                ->where(function($query) use ($startDate, $endDate) {
-                    // Soit date_paiement est dans la période, soit start_time est dans la période (si date_paiement est null)
-                    $query->where(function($q) use ($startDate, $endDate) {
-                        // Cas 1 : date_paiement est définie et dans la période
-                        $q->whereNotNull('date_paiement')
-                          ->whereBetween('date_paiement', [$startDate, $endDate]);
-                    })->orWhere(function($q) use ($startDate, $endDate) {
-                        // Cas 2 : date_paiement est null et start_time dans la période (cours à payer dans cette période)
-                        $q->whereNull('date_paiement')
-                          ->whereBetween('start_time', [$startDate->copy()->startOfDay(), $endDate->copy()->endOfDay()]);
-                    });
-                })
-                ->where(function($query) {
-                    // Soit montant est défini et > 0, soit price est défini et > 0
-                    $query->where(function($q) {
-                        $q->whereNotNull('montant')->where('montant', '>', 0);
-                    })->orWhere(function($q) {
-                        $q->whereNull('montant')->orWhere('montant', '<=', 0);
-                        $q->whereNotNull('price')->where('price', '>', 0);
-                    });
-                })
-                ->with(['courseType', 'student.user', 'students.user'])
+            // Même périmètre et même calcul que le rapport (contrôle paie A2) : cours sur abonnement
+            // compris, montant = tarif horaire × durée quand il existe. Les cours marqués « non payé »
+            // sont listés (pour pouvoir les valider à nouveau) mais restent hors des totaux.
+            $lessons = $this->commissionCalculationService
+                ->payrollLessonsQuery($startDate, $endDate, $clubId, true)
+                ->where('teacher_id', $teacherId)
+                ->with(['teacher.clubs', 'courseType', 'student.user', 'students.user', 'subscriptionInstances.subscription.template'])
                 ->orderBy('start_time')
                 ->get();
 
@@ -567,59 +527,62 @@ class ClubPayrollController extends Controller
             );
 
             $lessons = $lessons->map(function ($lesson) {
-                    $amount = $lesson->montant ?? $lesson->price ?? 0;
-                    // RÈGLE : est_legacy === false → DCL, sinon (true ou null) → NDCL
-                    // Utiliser le même taux pour les deux (1.00 = 100%)
-                    $commission = round($amount * 1.00, 2);
-                    
-                    // Extraire la raison du non-paiement depuis les notes
-                    $nonPaiementReason = null;
-                    if ($lesson->notes && preg_match('/\[NON PAYÉ\]\s*(.+?)(?:\n|$)/', $lesson->notes, $matches)) {
-                        $nonPaiementReason = trim($matches[1]);
-                    }
-                    
-                    return [
-                        'id' => $lesson->id,
-                        'type' => 'lesson',
-                        'date' => $lesson->start_time->format('Y-m-d'),
-                        'date_paiement' => $lesson->date_paiement ? $lesson->date_paiement->format('Y-m-d') : null,
-                        'time' => $lesson->start_time->format('H:i'),
-                        'course_type' => $lesson->courseType ? $lesson->courseType->name : 'Non défini',
-                        'student_name' => $lesson->student?->user?->name ?? ($lesson->students->first()?->user?->name ?? 'Non défini'),
-                        'price' => (float) $lesson->price,
-                        'montant' => $lesson->montant ? (float) $lesson->montant : null,
-                        'montant_initial' => (float) $lesson->price,
-                        'commission' => $commission,
-                        'est_legacy' => $lesson->est_legacy ?? null, // Garder null pour l'affichage (null = NDCL)
-                        'status' => $lesson->status,
-                        'is_manual_override' => $lesson->montant !== null && $lesson->montant != $lesson->price,
-                        'non_paiement_reason' => $nonPaiementReason,
-                    ];
+                $payroll = $this->commissionCalculationService->lessonPayrollBreakdown($lesson);
+
+                // Extraire la raison du non-paiement depuis les notes
+                $nonPaiementReason = null;
+                if ($lesson->notes && preg_match('/\[NON PAYÉ\]\s*(.+?)(?:\n|$)/', $lesson->notes, $matches)) {
+                    $nonPaiementReason = trim($matches[1]);
+                }
+                $markedUnpaid = $lesson->notes && str_contains($lesson->notes, '[NON PAYÉ]');
+
+                return [
+                    'id' => $lesson->id,
+                    'type' => 'lesson',
+                    'date' => $lesson->start_time->format('Y-m-d'),
+                    'date_paiement' => $lesson->date_paiement ? $lesson->date_paiement->format('Y-m-d') : null,
+                    'time' => $lesson->start_time->format('H:i'),
+                    'course_type' => $lesson->courseType ? $lesson->courseType->name : 'Non défini',
+                    'student_name' => $lesson->student?->user?->name ?? ($lesson->students->first()?->user?->name ?? 'Non défini'),
+                    'price' => (float) $lesson->price,
+                    'montant' => $lesson->montant ? (float) $lesson->montant : null,
+                    'montant_initial' => (float) $lesson->price,
+                    'commission' => round($payroll['amount'], 2),
+                    'commission_basis' => $payroll['basis_label'],
+                    'duree_minutes' => $payroll['duree_minutes'],
+                    'segment' => $payroll['segment'],
+                    'est_legacy' => $payroll['segment'] === 'NDCL',
+                    'is_subscription_lesson' => $lesson->subscriptionInstances->isNotEmpty(),
+                    'counted_in_payroll' => ! $markedUnpaid && $payroll['amount'] > 0,
+                    'status' => $lesson->status,
+                    'is_manual_override' => $lesson->montant !== null && $lesson->montant != $lesson->price,
+                    'non_paiement_reason' => $nonPaiementReason,
+                ];
             });
 
-            // Récupérer les abonnements payés durant la période
-            $subscriptions = SubscriptionInstance::whereHas('subscription', function($q) use ($clubId) {
-                    $q->where('club_id', $clubId);
-                })
-                ->where(function($q) use ($teacherId) {
-                    // Chercher par teacher_id direct ou via les cours liés
+            // Abonnements payés durant la période. Seuls ceux sans cours relié comptent dans la paie
+            // (montant du carnet) ; dès qu'un cours y est relié, la paie passe par les cours.
+            $subscriptions = SubscriptionInstance::whereHas('subscription', function ($q) use ($clubId) {
+                $q->where('club_id', $clubId);
+            })
+                ->where(function ($q) use ($teacherId) {
                     $q->where('teacher_id', $teacherId)
-                      ->orWhereHas('lessons', function($query) use ($teacherId) {
-                          $query->where('teacher_id', $teacherId);
-                      });
+                        ->orWhereHas('lessons', function ($query) use ($teacherId) {
+                            $query->where('teacher_id', $teacherId);
+                        });
                 })
                 ->whereBetween('date_paiement', [$startDate, $endDate])
                 ->whereNotNull('montant')
                 ->where('montant', '>', 0)
                 ->whereIn('status', ['active', 'completed'])
+                ->withCount('lessons')
                 ->with(['subscription', 'teacher.user'])
                 ->orderBy('date_paiement')
                 ->get()
-                ->map(function($instance) {
-                    // Utiliser le service pour calculer la commission (cohérent avec generatePayrollReport)
-                    // Note: Le service gère correctement est_legacy === false (DCL) vs true/null (NDCL)
-                    $commission = $this->commissionCalculationService->calculateCommission($instance);
-                    
+                ->map(function ($instance) use ($teacherId) {
+                    $counted = $instance->lessons_count === 0 && (int) $instance->teacher_id === $teacherId;
+                    $segment = $instance->est_legacy === false ? 'DCL' : 'NDCL';
+
                     return [
                         'id' => $instance->id,
                         'type' => 'subscription',
@@ -627,20 +590,27 @@ class ClubPayrollController extends Controller
                         'subscription_name' => $instance->subscription?->name ?? 'Abonnement',
                         'montant' => (float) $instance->montant,
                         'montant_initial' => (float) $instance->montant,
-                        'commission' => $commission,
-                        'est_legacy' => $instance->est_legacy ?? null, // Garder null pour l'affichage (null = NDCL)
+                        'commission' => $counted ? $this->commissionCalculationService->calculateCommission($instance) : 0.0,
+                        'counted_in_payroll' => $counted,
+                        'payroll_note' => $counted ? null : 'Payé via les cours reliés à l\'abonnement',
+                        'segment' => $segment,
+                        'est_legacy' => $segment === 'NDCL',
                         'status' => $instance->status,
                         'is_manual_override' => false, // Les abonnements n'ont pas de montant initial différent
                     ];
                 });
 
-            // Calculer les totaux
-            $totalLessons = $lessons->sum('commission');
-            $totalSubscriptions = $subscriptions->sum('commission');
-            $totalDcl = $lessons->where('est_legacy', false)->sum('commission') + 
-                       $subscriptions->where('est_legacy', false)->sum('commission');
-            $totalNdcl = $lessons->where('est_legacy', true)->sum('commission') + 
-                        $subscriptions->where('est_legacy', true)->sum('commission');
+            // Attente rémunérée entre cours : reprise telle quelle du rapport (même calcul).
+            $bundle = $this->commissionCalculationService->generatePayrollReportWithLines($year, $month, $clubId, $teacherId);
+            $reportRow = $bundle['report'][$teacherId] ?? null;
+            $totalAttente = collect($bundle['lines_by_teacher'][$teacherId] ?? [])
+                ->where('kind', 'inter_lesson_gap')
+                ->sum('amount');
+
+            $countedLessons = $lessons->where('counted_in_payroll', true);
+            $countedSubscriptions = $subscriptions->where('counted_in_payroll', true);
+            $totalLessons = $countedLessons->sum('commission');
+            $totalSubscriptions = $countedSubscriptions->sum('commission');
 
             return response()->json([
                 'success' => true,
@@ -656,47 +626,43 @@ class ClubPayrollController extends Controller
                     'totals' => [
                         'total_lessons' => round($totalLessons, 2),
                         'total_subscriptions' => round($totalSubscriptions, 2),
-                        'total_commissions_dcl' => round($totalDcl, 2),
-                        'total_commissions_ndcl' => round($totalNdcl, 2),
-                        'total_a_payer' => round($totalLessons + $totalSubscriptions, 2),
+                        'total_attente' => round($totalAttente, 2),
+                        'total_duree_attente_minutes' => (int) ($reportRow['total_duree_attente_minutes'] ?? 0),
+                        'total_commissions_dcl' => round((float) ($reportRow['total_commissions_dcl'] ?? 0), 2),
+                        'total_commissions_ndcl' => round((float) ($reportRow['total_commissions_ndcl'] ?? 0), 2),
+                        'total_a_payer' => round($totalLessons + $totalSubscriptions + $totalAttente, 2),
                     ],
-                ]
+                ],
             ], 200);
 
         } catch (\Exception $e) {
-            Log::error("Erreur lors de la récupération des détails des paiements", [
+            Log::error('Erreur lors de la récupération des détails des paiements', [
                 'error' => $e->getMessage(),
                 'year' => $year,
                 'month' => $month,
-                'teacher_id' => $teacherId
+                'teacher_id' => $teacherId,
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de la récupération des détails',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Mettre à jour les paiements (valider, modifier, reporter)
-     * 
-     * @param Request $request
-     * @param int $year
-     * @param int $month
-     * @param int $teacherId
-     * @return JsonResponse
      */
     public function updatePayments(Request $request, int $year, int $month, int $teacherId): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -732,7 +698,7 @@ class ClubPayrollController extends Controller
                         ->where('club_id', $clubId)
                         ->first();
 
-                    if (!$lesson) {
+                    if (! $lesson) {
                         continue;
                     }
 
@@ -770,7 +736,7 @@ class ClubPayrollController extends Controller
                         $existingNotes = preg_replace('/\[NON PAYÉ\].*?(\n|$)/', '', $existingNotes);
                         $existingNotes = trim($existingNotes);
                         // Ajouter la nouvelle raison
-                        $lesson->notes = $existingNotes . ($existingNotes ? "\n" : '') . '[NON PAYÉ] ' . $reason;
+                        $lesson->notes = $existingNotes.($existingNotes ? "\n" : '').'[NON PAYÉ] '.$reason;
                         $lesson->save();
                         $updated[] = ['id' => $lesson->id, 'type' => 'lesson', 'action' => 'unpaid'];
                     } elseif ($update['action'] === 'defer') {
@@ -784,23 +750,23 @@ class ClubPayrollController extends Controller
                             'new_period' => [
                                 'year' => $nextMonth->year,
                                 'month' => $nextMonth->month,
-                            ]
+                            ],
                         ];
                     }
                 } elseif ($update['type'] === 'subscription') {
                     $subscription = SubscriptionInstance::where('id', $update['id'])
-                        ->whereHas('subscription', function($q) use ($clubId) {
+                        ->whereHas('subscription', function ($q) use ($clubId) {
                             $q->where('club_id', $clubId);
                         })
-                        ->where(function($q) use ($teacherId) {
+                        ->where(function ($q) use ($teacherId) {
                             $q->where('teacher_id', $teacherId)
-                              ->orWhereHas('lessons', function($query) use ($teacherId) {
-                                  $query->where('teacher_id', $teacherId);
-                              });
+                                ->orWhereHas('lessons', function ($query) use ($teacherId) {
+                                    $query->where('teacher_id', $teacherId);
+                                });
                         })
                         ->first();
 
-                    if (!$subscription) {
+                    if (! $subscription) {
                         continue;
                     }
 
@@ -830,7 +796,7 @@ class ClubPayrollController extends Controller
                             'new_period' => [
                                 'year' => $nextMonth->year,
                                 'month' => $nextMonth->month,
-                            ]
+                            ],
                         ];
                     }
                 }
@@ -842,46 +808,41 @@ class ClubPayrollController extends Controller
                 'data' => [
                     'updated' => $updated,
                     'deferred' => $deferred,
-                ]
+                ],
             ], 200);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur de validation',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error("Erreur lors de la mise à jour des paiements", [
+            Log::error('Erreur lors de la mise à jour des paiements', [
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
+                'trace' => $e->getTraceAsString(),
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors de la mise à jour des paiements',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Recharger un rapport avec option de réinitialiser ou garder les modifications
-     * 
-     * @param Request $request
-     * @param int $year
-     * @param int $month
-     * @return JsonResponse
      */
     public function reloadReport(Request $request, int $year, int $month): JsonResponse
     {
         try {
             $clubId = $this->getClubId($request);
-            
-            if (!$clubId) {
+
+            if (! $clubId) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Aucun club associé à cet utilisateur'
+                    'message' => 'Aucun club associé à cet utilisateur',
                 ], 403);
             }
 
@@ -922,32 +883,26 @@ class ClubPayrollController extends Controller
                         'month_name' => Carbon::create($year, $month, 1)->locale('fr')->monthName,
                     ],
                     'reloaded_at' => now()->toDateTimeString(),
-                ]
+                ],
             ], 200);
 
         } catch (\Exception $e) {
-            Log::error("Erreur lors du rechargement du rapport", [
+            Log::error('Erreur lors du rechargement du rapport', [
                 'error' => $e->getMessage(),
                 'year' => $year,
-                'month' => $month
+                'month' => $month,
             ]);
 
             return response()->json([
                 'success' => false,
                 'message' => 'Erreur lors du rechargement du rapport',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Calculer les statistiques globales d'un rapport
-     * 
-     * @param array $report
-     * @param int $year
-     * @param int $month
-     * @param int|null $clubId
-     * @return array
      */
     private function calculateStats(array $report, int $year, int $month, ?int $clubId = null): array
     {
@@ -965,75 +920,16 @@ class ClubPayrollController extends Controller
             $totalMinutesAttente += (int) ($data['total_duree_attente_minutes'] ?? 0);
         }
 
-        // Calculer le report du mois suivant (négatif)
-        // Ce sont les paiements qui ont été reportés du mois actuel vers le mois suivant
-        // Ces montants doivent être soustraits du total car ils ne seront pas payés ce mois-ci
-        $currentMonthStart = Carbon::create($year, $month, 1)->startOfMonth();
-        $currentMonthEnd = Carbon::create($year, $month, 1)->endOfMonth();
-        $nextMonthStart = Carbon::create($year, $month, 1)->addMonth()->startOfMonth();
-        $nextMonthEnd = Carbon::create($year, $month, 1)->addMonth()->endOfMonth();
-        
-        $reportMoisSuivant = 0;
-        
-        // Chercher les cours qui ont été reportés vers le mois suivant
-        // Ce sont des cours créés avant ou pendant le mois actuel mais avec date_paiement dans le mois suivant
-        $deferredLessonsQuery = \App\Models\Lesson::whereBetween('date_paiement', [$nextMonthStart, $nextMonthEnd])
-            ->whereNotNull('date_paiement')
-            ->whereIn('status', ['confirmed', 'completed'])
-            ->whereDoesntHave('subscriptionInstances')
-            ->where(function($q) use ($currentMonthEnd) {
-                // Le cours doit avoir été créé avant ou pendant le mois actuel
-                $q->where('created_at', '<=', $currentMonthEnd);
-            });
-            
-        if ($clubId !== null) {
-            $deferredLessonsQuery->where('club_id', $clubId);
-        }
-        
-        $deferredLessons = $deferredLessonsQuery->get();
-        
-        foreach ($deferredLessons as $lesson) {
-            $amount = $lesson->montant ?? $lesson->price ?? 0;
-            if ($amount > 0) {
-                // Calculer la commission selon le type
-                if ($lesson->est_legacy === false) {
-                    $commission = $amount * 1.00; // DCL
-                } else {
-                    $commission = $amount * 1.00; // NDCL
-                }
-                $reportMoisSuivant += $commission;
-            }
-        }
-        
-        // Chercher les abonnements reportés vers le mois suivant
-        $deferredSubscriptionsQuery = SubscriptionInstance::whereBetween('date_paiement', [$nextMonthStart, $nextMonthEnd])
-            ->whereNotNull('date_paiement')
-            ->whereNotNull('montant')
-            ->where('montant', '>', 0)
-            ->whereIn('status', ['active', 'completed'])
-            ->where(function($q) use ($currentMonthEnd) {
-                // L'abonnement doit avoir été créé avant ou pendant le mois actuel
-                $q->where('created_at', '<=', $currentMonthEnd);
-            });
-            
-        if ($clubId !== null) {
-            $deferredSubscriptionsQuery->whereHas('subscription', function($q) use ($clubId) {
-                $q->where('club_id', $clubId);
-            });
-        }
-        
-        $deferredSubscriptions = $deferredSubscriptionsQuery->get();
-        
-        foreach ($deferredSubscriptions as $subscription) {
-            $commission = $this->commissionCalculationService->calculateCommission($subscription);
-            $reportMoisSuivant += $commission;
-        }
-        
-        // Le report est négatif car ce sont des montants soustraits du total du mois actuel
-        $reportMoisSuivant = -abs($reportMoisSuivant);
-        
-        // Total payé = total à payer + report mois suivant (qui est négatif)
-        $totalPaye = $totalAPayer + $reportMoisSuivant;
+        // Report du mois suivant (négatif, informatif) : cours donnés ce mois-ci mais reportés à un
+        // mois ultérieur (action « reporter »), au montant de paie du rapport (tarif horaire compris).
+        // Ils sont déjà hors du total à payer : on ne les retire pas une seconde fois (contrôle paie A1).
+        // Les paiements d'abonnement n'y figurent plus : rien ne distingue un paiement reporté d'un
+        // paiement normal du mois suivant.
+        $deferredAmount = $this->commissionCalculationService->computeDeferredLessonsAmount($year, $month, $clubId);
+        $reportMoisSuivant = $deferredAmount > 0 ? -$deferredAmount : 0.0;
+
+        // Total payé ce mois-ci = total à payer (les reports en sont déjà exclus).
+        $totalPaye = $totalAPayer;
 
         $vhRounded = $totalMinutesCours > 0 ? round($totalMinutesCours / 60.0, 2) : 0.0;
         $vhHuman = CommissionCalculationService::formatTotalMinutesAsFrenchHourLabel($totalMinutesCours);
@@ -1059,4 +955,3 @@ class ClubPayrollController extends Controller
         ];
     }
 }
-

@@ -33,7 +33,7 @@
         <!-- Payment Details -->
         <div v-else-if="paymentData" class="space-y-6">
           <!-- Totaux -->
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 rounded-lg p-4">
+          <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 bg-gray-50 rounded-lg p-4">
             <div>
               <p class="text-xs text-gray-600">Total Cours</p>
               <p class="text-lg font-semibold text-gray-900">{{ formatCurrency(paymentData.totals?.total_lessons || 0) }}</p>
@@ -49,6 +49,14 @@
             <div>
               <p class="text-xs text-gray-600">NDCL</p>
               <p class="text-lg font-semibold text-purple-600">{{ formatCurrency(paymentData.totals?.total_commissions_ndcl || 0) }}</p>
+            </div>
+            <div>
+              <p class="text-xs text-gray-600">Attente entre cours</p>
+              <p class="text-lg font-semibold text-gray-900">{{ formatCurrency(paymentData.totals?.total_attente || 0) }}</p>
+            </div>
+            <div>
+              <p class="text-xs text-gray-600">Total à payer</p>
+              <p class="text-lg font-bold text-gray-900">{{ formatCurrency(paymentData.totals?.total_a_payer || 0) }}</p>
             </div>
           </div>
 
@@ -192,7 +200,11 @@
                         </p>
                       </div>
                     </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-sm font-semibold text-gray-900">
+                    <td
+                      class="px-4 py-3 whitespace-nowrap text-sm font-semibold"
+                      :class="lesson.counted_in_payroll === false ? 'text-gray-400 line-through' : 'text-gray-900'"
+                      :title="lesson.commission_basis || ''"
+                    >
                       {{ formatCurrency(lesson.commission) }}
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm">
@@ -318,6 +330,7 @@
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm font-semibold text-gray-900">
                       {{ formatCurrency(subscription.commission) }}
+                      <p v-if="subscription.payroll_note" class="text-xs font-normal text-gray-500">{{ subscription.payroll_note }}</p>
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm">
                       <span :class="subscription.est_legacy ? 'px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-medium' : 'px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-medium'">
@@ -441,6 +454,7 @@ interface PaymentData {
   totals: {
     total_lessons: number
     total_subscriptions: number
+    total_attente?: number
     total_commissions_dcl: number
     total_commissions_ndcl: number
     total_a_payer: number

@@ -2,20 +2,20 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Services\CommissionCalculationService;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 /**
  * Commande pour générer le rapport de paie mensuel des enseignants
- * 
+ *
  * Cette commande génère un rapport détaillé des commissions dues aux enseignants
  * pour une période donnée, en distinguant les abonnements DCL (Déclaré) et NDCL (Non Déclaré).
- * 
+ *
  * Usage:
- *   php artisan payroll:generate 2025 11
  *   php artisan payroll:generate --month=11 --year=2025
- *   php artisan payroll:generate (utilise le mois/année courants)
+ *   php artisan payroll:generate --month=11 --year=2025 --club=12   (même périmètre que l'écran paie du club)
+ *   php artisan payroll:generate (utilise le mois/année courants, tous les clubs)
  */
 class GenerateMonthlyPayrollReport extends Command
 {
@@ -27,6 +27,7 @@ class GenerateMonthlyPayrollReport extends Command
     protected $signature = 'payroll:generate 
                             {--year= : Année (ex: 2025)}
                             {--month= : Mois (1-12)}
+                            {--club= : Limiter au club (sinon tous les clubs, montants cumulés par enseignant)}
                             {--output=json : Format de sortie (json|table|csv)}
                             {--file= : Chemin du fichier de sortie (optionnel)}';
 
@@ -61,15 +62,18 @@ class GenerateMonthlyPayrollReport extends Command
         $month = (int) ($this->option('month') ?? Carbon::now()->month);
         $outputFormat = $this->option('output') ?? 'json';
         $outputFile = $this->option('file');
+        $clubId = $this->option('club') !== null ? (int) $this->option('club') : null;
 
         // Valider les paramètres
         if ($month < 1 || $month > 12) {
-            $this->error("Le mois doit être entre 1 et 12.");
+            $this->error('Le mois doit être entre 1 et 12.');
+
             return Command::FAILURE;
         }
 
         if ($year < 2000 || $year > 2100) {
             $this->error("L'année doit être entre 2000 et 2100.");
+
             return Command::FAILURE;
         }
 
@@ -77,10 +81,11 @@ class GenerateMonthlyPayrollReport extends Command
 
         try {
             // Générer le rapport
-            $report = $this->commissionService->generatePayrollReport($year, $month);
+            $report = $this->commissionService->generatePayrollReport($year, $month, $clubId);
 
             if (empty($report)) {
-                $this->warn("Aucun abonnement payé trouvé pour la période {$month}/{$year}.");
+                $this->warn("Aucun cours ni abonnement payé trouvé pour la période {$month}/{$year}.");
+
                 return Command::SUCCESS;
             }
 
@@ -100,8 +105,9 @@ class GenerateMonthlyPayrollReport extends Command
 
             return Command::SUCCESS;
         } catch (\Exception $e) {
-            $this->error("Erreur lors de la génération du rapport : " . $e->getMessage());
+            $this->error('Erreur lors de la génération du rapport : '.$e->getMessage());
             $this->error($e->getTraceAsString());
+
             return Command::FAILURE;
         }
     }
@@ -112,7 +118,7 @@ class GenerateMonthlyPayrollReport extends Command
     private function displayStatistics(array $report, int $year, int $month): void
     {
         $this->info("\n=== Statistiques du rapport {$month}/{$year} ===");
-        
+
         $totalTeachers = count($report);
         $totalDcl = array_sum(array_column($report, 'total_commissions_dcl'));
         $totalNdcl = array_sum(array_column($report, 'total_commissions_ndcl'));
@@ -122,9 +128,9 @@ class GenerateMonthlyPayrollReport extends Command
             ['Métrique', 'Valeur'],
             [
                 ['Nombre d\'enseignants', $totalTeachers],
-                ['Total commissions DCL', number_format($totalDcl, 2, ',', ' ') . ' €'],
-                ['Total commissions NDCL', number_format($totalNdcl, 2, ',', ' ') . ' €'],
-                ['Total à payer', number_format($totalGlobal, 2, ',', ' ') . ' €'],
+                ['Total commissions DCL', number_format($totalDcl, 2, ',', ' ').' €'],
+                ['Total commissions NDCL', number_format($totalNdcl, 2, ',', ' ').' €'],
+                ['Total à payer', number_format($totalGlobal, 2, ',', ' ').' €'],
             ]
         );
     }
@@ -162,14 +168,14 @@ class GenerateMonthlyPayrollReport extends Command
     private function formatTable(array $report): string
     {
         $output = "\n=== Rapport détaillé par enseignant ===\n\n";
-        
+
         $tableData = [];
         foreach ($report as $teacherId => $data) {
             $tableData[] = [
                 $data['nom_enseignant'],
-                number_format($data['total_commissions_dcl'] ?? 0, 2, ',', ' ') . ' €',
-                number_format($data['total_commissions_ndcl'] ?? 0, 2, ',', ' ') . ' €',
-                number_format($data['total_a_payer'], 2, ',', ' ') . ' €',
+                number_format($data['total_commissions_dcl'] ?? 0, 2, ',', ' ').' €',
+                number_format($data['total_commissions_ndcl'] ?? 0, 2, ',', ' ').' €',
+                number_format($data['total_a_payer'], 2, ',', ' ').' €',
             ];
         }
 
@@ -187,7 +193,7 @@ class GenerateMonthlyPayrollReport extends Command
     private function formatCsv(array $report): string
     {
         $output = "Enseignant ID,Nom Enseignant,Total Commissions DCL,Total Commissions NDCL,Total à payer\n";
-        
+
         foreach ($report as $teacherId => $data) {
             $output .= sprintf(
                 "%d,%s,%.2f,%.2f,%.2f\n",
