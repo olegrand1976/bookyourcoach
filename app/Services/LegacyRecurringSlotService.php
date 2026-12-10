@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Sql;
 use App\Models\ClubClosureDay;
 use App\Models\ClubOpenSlot;
 use App\Models\Lesson;
@@ -534,7 +535,6 @@ class LegacyRecurringSlotService
      */
     private function findLastLessonForRecurringSlot(SubscriptionRecurringSlot $recurringSlot): ?Lesson
     {
-        $driver = DB::connection()->getDriverName();
         $timeStr = $recurringSlot->start_time instanceof \Carbon\Carbon
             ? $recurringSlot->start_time->format('H:i:s')
             : (string) $recurringSlot->start_time;
@@ -543,14 +543,8 @@ class LegacyRecurringSlotService
             ->where('teacher_id', $recurringSlot->teacher_id)
             ->orderBy('start_time', 'desc');
 
-        if ($driver === 'mysql') {
-            $dayOfWeekSql = ($recurringSlot->day_of_week % 7) + 1;
-            $query->whereRaw('DAYOFWEEK(start_time) = ?', [$dayOfWeekSql])
-                ->whereRaw('TIME(start_time) = ?', [$timeStr]);
-        } else {
-            $query->whereRaw("strftime('%w', start_time) = ?", [(string) ($recurringSlot->day_of_week % 7)])
-                ->whereRaw("strftime('%H:%M:%S', start_time) = ?", [substr($timeStr, 0, 8)]);
-        }
+        $query->whereRaw(Sql::jourSemaine('start_time').' = ?', [Sql::jourSemaineDepuisCarbon((int) $recurringSlot->day_of_week)])
+            ->whereRaw(Sql::heure('start_time').' = ?', [substr($timeStr, 0, 8)]);
 
         return $query->first();
     }

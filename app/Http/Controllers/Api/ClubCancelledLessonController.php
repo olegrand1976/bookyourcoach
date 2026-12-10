@@ -100,10 +100,10 @@ class ClubCancelledLessonController extends Controller
         if (! empty($validated['search'])) {
             $term = '%' . addcslashes($validated['search'], '%_\\') . '%';
             $query->where(function ($q) use ($term) {
-                $q->whereHas('student.user', fn ($u) => $u->where('name', 'like', $term))
-                    ->orWhereHas('students.user', fn ($u) => $u->where('name', 'like', $term))
-                    ->orWhereHas('teacher.user', fn ($u) => $u->where('name', 'like', $term))
-                    ->orWhere('notes', 'like', $term);
+                $q->whereHas('student.user', fn ($u) => $u->whereLike('name', $term))
+                    ->orWhereHas('students.user', fn ($u) => $u->whereLike('name', $term))
+                    ->orWhereHas('teacher.user', fn ($u) => $u->whereLike('name', $term))
+                    ->orWhereLike('notes', $term);
             });
         }
 

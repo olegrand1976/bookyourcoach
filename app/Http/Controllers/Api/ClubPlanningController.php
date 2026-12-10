@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\Sql;
 use App\Http\Controllers\Controller;
 use App\Models\Club;
 use App\Models\ClubOpenSlot;
@@ -213,7 +214,7 @@ class ClubPlanningController extends Controller
                 $lessonsAtThisTime = Lesson::where('club_id', $clubId)
                     ->whereDate('start_time', $date)
                     ->where('status', '!=', 'cancelled')
-                    ->whereRaw("TIME(start_time) = TIME(?)", [$timeStart])
+                    ->whereRaw(Sql::heure('start_time').' = '.Sql::heure('?'), [$timeStart])
                     ->count();
 
                 $maxSlots = $slot->max_slots ?? 1;

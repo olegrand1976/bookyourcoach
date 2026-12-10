@@ -98,7 +98,7 @@ class CourseType extends Model
                     $disciplineIds[] = (int)$disc;
                 } else {
                     // C'est un nom, chercher l'ID
-                    $discipline = \App\Models\Discipline::where('name', 'LIKE', '%' . $disc . '%')->first();
+                    $discipline = \App\Models\Discipline::whereLike('name', '%' . $disc . '%')->first();
                     if ($discipline) {
                         $disciplineIds[] = $discipline->id;
                     }

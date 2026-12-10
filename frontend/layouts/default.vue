@@ -9,6 +9,8 @@
               class="flex items-center space-x-3 text-xl font-bold text-gray-900 hover:text-gray-700 transition-colors">
               <img src="/logo-activibe.svg" alt="activibe" class="h-12 w-auto" />
             </NuxtLink>
+            <!-- Numéro de version : un clic ouvre les nouveautés -->
+            <AppVersion class="ml-2" />
           </div>
 
           <div class="flex items-center space-x-6">
@@ -278,6 +280,7 @@
 
 <script setup>
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
+import AppVersion from '~/components/AppVersion.vue'
 import { useToast } from '~/composables/useToast'
 import {
   mailboxBadgeText,

@@ -35,6 +35,8 @@
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div class="text-center text-gray-100/60">
           <p>&copy; 2025 LL-IT Software & Computer. Tous droits réservés. 🏃</p>
+          <!-- Numéro de version : un clic ouvre les nouveautés -->
+          <AppVersion sombre class="mt-2" />
         </div>
       </div>
     </footer>
@@ -43,4 +45,5 @@
 
 <script setup>
 // Layout minimal sans composants complexes
+import AppVersion from '~/components/AppVersion.vue'
 </script>

@@ -82,6 +82,21 @@ Interdit en local : `withCredentials: true`, `X-Requested-With`, ou supprimer la
 ### Frontend (Nuxt 3)
 Pinia (`frontend/stores/auth.ts`, `studentScope.ts`), pages par rôle sous `frontend/pages/{admin,club,teacher,student}/`, composables dans `frontend/composables/`, client API `frontend/plugins/api.client.ts`.
 
+## Versions
+
+- **Source unique** : fichier `VERSION` à la racine (SemVer, ex. `2.1.0`). `frontend/package.json` n'est pas lu.
+  Affichée dans l'en-tête de chaque mise en page (`frontend/components/AppVersion.vue`, commit court en infobulle) et
+  renvoyée par `/api/health` (`version`, `commit`). Cloud Build (étape `build-info`) la passe aux images ;
+  `gcloud builds submit` manuel : ajouter `--substitutions=_APP_COMMIT=$(git rev-parse --short HEAD)`.
+- **À monter dans chaque PR qui part en prod** : mineure (`2.1.0` → `2.2.0`) pour une fonctionnalité, correctif
+  (`2.1.0` → `2.1.1`) pour une correction seule, majeure seulement sur décision d'Olivier. Plusieurs PR d'un même
+  déploiement partagent une version : la première la monte, les suivantes complètent ses entrées.
+- **Nouveautés** (même PR) : entrée en tête de `frontend/data/nouveautes.ts` (version, date de mise en ligne,
+  changements visibles par profil `tous|club|enseignant|eleve|admin`, en mots d'utilisateur, sans donnée personnelle)
+  et section dans `CHANGELOG.md` (technique, numéros de PR).
+- **Tag git** `vX.Y.Z` posé sur `main` après chaque déploiement en prod (`git tag vX.Y.Z <commit déployé> && git push
+  origin vX.Y.Z`), jamais avant.
+
 ## Conventions de travail
 
 - **Périmètre strict** : ne lire/modifier que les fichiers liés à la tâche, pas de refactor périphérique. Si >2 fichiers impactés → plan textuel et attendre validation.

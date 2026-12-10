@@ -30,6 +30,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Version de l'application
+    |--------------------------------------------------------------------------
+    |
+    | Source unique : fichier VERSION à la racine du dépôt (SemVer). En prod,
+    | Cloud Build passe APP_VERSION et APP_COMMIT (commit court) au service.
+    | Exposés par /api/health.
+    |
+    */
+
+    'version' => env('APP_VERSION') ?: (is_file(base_path('VERSION')) ? trim((string) file_get_contents(base_path('VERSION'))) : 'dev'),
+
+    'commit' => env('APP_COMMIT') ?: null,
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Debug Mode
     |--------------------------------------------------------------------------
     |

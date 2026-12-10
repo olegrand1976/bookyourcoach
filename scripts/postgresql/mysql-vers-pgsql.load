@@ -1,0 +1,24 @@
+-- pgloader : migrations MySQL → schéma de base PostgreSQL (scripts/postgresql/generer-schema.sh).
+-- Même fichier que pour Infiswap France ; les mêmes conversions serviront au transfert des données de prod (lot 5).
+LOAD DATABASE
+  FROM mysql://root:password@@MYSQL@/testing
+  INTO postgresql://postgres:password@@PG@/testing
+
+WITH include drop, create tables, create indexes, foreign keys, reset sequences,
+     downcase identifiers, preserve index names, quote identifiers
+
+SET PostgreSQL PARAMETERS work_mem TO '64MB'
+
+CAST type tinyint when (= precision 1) to boolean drop typemod using tinyint-to-boolean,
+     type tinyint when unsigned to smallint drop typemod,
+     type smallint when unsigned to integer drop typemod,
+     type mediumint when unsigned to integer drop typemod,
+     type int when unsigned to bigint drop typemod,
+     type bigint when unsigned to bigint drop typemod,
+     type json to jsonb drop typemod,
+     type datetime to timestamp keep default keep not null using zero-dates-to-null,
+     type timestamp to timestamp keep default keep not null using zero-dates-to-null
+
+BEFORE LOAD DO $$ DROP SCHEMA IF EXISTS public CASCADE; $$
+
+ALTER SCHEMA 'testing' RENAME TO 'public';

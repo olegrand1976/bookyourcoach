@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\Sql;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MaterializeRecurringSlotLessonRequest;
 use App\Http\Requests\RecurringSlotDiagnosticsRequest;
@@ -134,24 +135,24 @@ class RecurringSlotController extends Controller
             if (! empty($validated['search'])) {
                 $term = '%'.addcslashes($validated['search'], '%_\\').'%';
                 $query->where(function ($q) use ($term) {
-                    $q->whereHas('student.user', fn ($u) => $u->where('name', 'like', $term))
+                    $q->whereHas('student.user', fn ($u) => $u->whereLike('name', $term))
                         ->orWhereHas('student', function ($s) use ($term) {
                             $s->where(function ($inner) use ($term) {
-                                $inner->where('first_name', 'like', $term)
-                                    ->orWhere('last_name', 'like', $term);
+                                $inner->whereLike('first_name', $term)
+                                    ->orWhereLike('last_name', $term);
                             });
                         })
-                        ->orWhereHas('teacher.user', fn ($u) => $u->where('name', 'like', $term))
-                        ->orWhereHas('subscriptionInstance.students.user', fn ($u) => $u->where('name', 'like', $term))
+                        ->orWhereHas('teacher.user', fn ($u) => $u->whereLike('name', $term))
+                        ->orWhereHas('subscriptionInstance.students.user', fn ($u) => $u->whereLike('name', $term))
                         ->orWhereHas('subscriptionInstance.students', function ($s) use ($term) {
                             $s->where(function ($inner) use ($term) {
-                                $inner->where('first_name', 'like', $term)
-                                    ->orWhere('last_name', 'like', $term);
+                                $inner->whereLike('first_name', $term)
+                                    ->orWhereLike('last_name', $term);
                             });
                         })
-                        ->orWhereHas('subscriptionInstance.subscription', fn ($s) => $s->where('subscription_number', 'like', $term))
+                        ->orWhereHas('subscriptionInstance.subscription', fn ($s) => $s->whereLike('subscription_number', $term))
                         // subscription_templates n'a pas de colonne name — seulement model_number
-                        ->orWhereHas('subscriptionInstance.subscription.template', fn ($t) => $t->where('model_number', 'like', $term));
+                        ->orWhereHas('subscriptionInstance.subscription.template', fn ($t) => $t->whereLike('model_number', $term));
                 });
             }
 
@@ -629,30 +630,14 @@ class RecurringSlotController extends Controller
         $dayOfWeekMySQL = $dayOfWeekCarbon === 0 ? 1 : ($dayOfWeekCarbon + 1);
         $fromDateTime = $fromDate->copy()->setTimeFromTimeString($startTime);
 
-        $isSqlite = DB::connection()->getDriverName() === 'sqlite';
-
         $query = Lesson::withTrashed()
             ->where('club_id', $clubId)
             ->where('student_id', $slot->student_id)
             ->where('teacher_id', $slot->teacher_id)
             ->where('start_time', '>=', $fromDateTime)
-            ->when(
-                $isSqlite,
-                fn ($q) => $q->whereRaw(
-                    "CAST(strftime('%w', start_time) AS INTEGER) = ?",
-                    [$dayOfWeekCarbon]
-                ),
-                fn ($q) => $q->whereRaw('DAYOFWEEK(start_time) = ?', [$dayOfWeekMySQL])
-            )
-            ->when(
-                $isSqlite,
-                fn ($q) => $q
-                    ->whereRaw("strftime('%H:%M:%S', start_time) = ?", [$startTime])
-                    ->whereRaw("strftime('%H:%M:%S', end_time) = ?", [$endTime]),
-                fn ($q) => $q
-                    ->whereRaw('TIME(start_time) = ?', [$startTime])
-                    ->whereRaw('TIME(end_time) = ?', [$endTime])
-            );
+            ->whereRaw(Sql::jourSemaine('start_time').' = ?', [$dayOfWeekMySQL])
+            ->whereRaw(Sql::heure('start_time').' = ?', [$startTime])
+            ->whereRaw(Sql::heure('end_time').' = ?', [$endTime]);
 
         $ids = [];
         foreach ($query->get() as $lesson) {

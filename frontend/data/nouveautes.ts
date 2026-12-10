@@ -1,0 +1,74 @@
+// Nouveautés affichées aux utilisateurs (clic sur le numéro de version, en haut de l'écran).
+// Une entrée par version mise en production, la plus récente en tête, rédigée pour les utilisateurs : ce qui change
+// pour eux, où, en mots simples, sans jargon technique ni donnée personnelle. Profils : tous, club, enseignant, eleve,
+// admin. Le détail technique (numéros de PR) va dans CHANGELOG.md à la racine. Procédure : CLAUDE.md, section « Versions ».
+import type { VersionNouveautes } from '~/utils/nouveautes'
+
+export const NOUVEAUTES: VersionNouveautes[] = [
+  {
+    version: '2.1.0',
+    date: '2026-12-09',
+    changements: [
+      {
+        profil: 'tous',
+        texte: 'Le numéro de version d’activibe s’affiche en haut de l’écran. Un clic ouvre cette liste des nouveautés ; un point rouge signale une version que vous n’avez pas encore consultée.',
+      },
+      {
+        profil: 'club',
+        texte: 'Paie : un mois terminé peut être validé (confirmation par mot de passe ou code de sécurité). Ses montants sont alors figés : un tarif modifié ensuite ou un remplacement accepté en retard ne les change plus. Vous pouvez comparer avec le calcul du jour et, si besoin, dévalider le mois en indiquant un motif.',
+      },
+      {
+        profil: 'club',
+        texte: 'Paie : plusieurs calculs corrigés — reports au mois suivant, total de la fenêtre « Modifier les paiements », attente entre deux cours qui se chevauchent, cours tombant un jour de fermeture du club, mois dont tous les cours sont sur abonnement.',
+      },
+      {
+        profil: 'club',
+        texte: 'Paie : un abonnement payé sans enseignant ni cours relié est signalé dans le mois concerné, avec un lien vers sa fiche, au lieu de passer inaperçu.',
+      },
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : la boîte e-mail commune du club peut être reliée à activibe (menu « Boîte e-mail », puis « Réglages de la boîte »). Les messages reçus s’y lisent ; rien n’est modifié ni supprimé dans votre boîte.',
+      },
+      {
+        profil: 'club',
+        texte: 'Paie : dans le rapport d’un mois, un fichier Excel de prestations par enseignant (cours, attentes, abonnements, totaux) se télécharge seul ou tous ensemble, et peut être envoyé par e-mail à chaque enseignant pour contrôle, avec une date limite si vous le souhaitez. Rien n’est envoyé sans votre confirmation.',
+      },
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : les boîtes OVH Email Pro sont acceptées (serveurs pro1, pro2 ou pro3.mail.ovh.net, indiqué dans votre espace client OVH).',
+      },
+      {
+        profil: 'club',
+        texte: 'Remplacements : les responsables du club sont mis en copie de la dernière relance quand un remplacement reste sans réponse une semaine après le cours.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Remplacements : quand une demande reste sans réponse après le cours, vous et votre collègue recevez une relance par e-mail (le lendemain, puis 3 et 7 jours après) pour confirmer qui a donné le cours. Sans cette réponse, la paie ne peut pas être établie.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Mes revenus : les rapports de prestations envoyés par votre club pour contrôle se retrouvent dans « Rapports de prestations reçus », tels que vous les avez reçus.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Tableau de bord : un bandeau « Réponse à valider » liste les remplacements dont le cours a eu lieu et qui attendent encore une réponse, avec l’action à faire.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Demande de remplacement : l’enseignant qui la lance est désormais en copie de l’invitation. Répondez dans activibe même si vous vous êtes déjà mis d’accord de vive voix.',
+      },
+      {
+        profil: 'eleve',
+        texte: 'Planning : le bouton « Annuler ce cours » s’affiche à nouveau sur les cours à venir, aussi sur téléphone.',
+      },
+      {
+        profil: 'eleve',
+        texte: 'Annulation : le délai indiqué est celui de votre abonnement ou de votre club. Après l’annulation, la confirmation s’affiche dans la fenêtre ; les boutons sont plus grands sur téléphone et les erreurs sont expliquées en clair.',
+      },
+      {
+        profil: 'eleve',
+        texte: 'Foyer : depuis un même compte, un parent peut annuler le cours de chacun de ses enfants.',
+      },
+    ],
+  },
+]

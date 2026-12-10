@@ -17,6 +17,21 @@ abstract class TestCase extends BaseTestCase
      */
     protected function setUp(): void
     {
+        // Suite sur MySQL 8.0 ou PostgreSQL 15 (scripts/direct/ci.sh --db, docs/chantiers/MIGRATION_POSTGRESQL.md) :
+        // TEST_DB_CONNECTION=mysql|pgsql garde la connexion de l'environnement (DB_CONNECTION, DB_HOST…). Garde-fou :
+        // la base doit s'appeler « testing », RefreshDatabase la vide.
+        $moteur = getenv('TEST_DB_CONNECTION') ?: null;
+        if (in_array($moteur, ['mysql', 'pgsql'], true)) {
+            if (getenv('DB_CONNECTION') !== $moteur || getenv('DB_DATABASE') !== 'testing') {
+                throw new \RuntimeException(
+                    "TEST_DB_CONNECTION={$moteur} : DB_CONNECTION={$moteur} et DB_DATABASE=testing attendus."
+                );
+            }
+            parent::setUp();
+
+            return;
+        }
+
         if (extension_loaded('pdo_sqlite')) {
             $databasePath = dirname(__DIR__).'/database/testing.sqlite';
             if (! file_exists($databasePath)) {
