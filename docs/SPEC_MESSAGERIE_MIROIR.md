@@ -4,6 +4,8 @@ Demande d'Olivier du 2026-12-09 (Q416) : gérer dans activibe, en miroir, la bo�
 modèle de la messagerie miroir de credits-management (Vantura, `docs/rewrite/SPEC_MESSAGERIE_MIROIR.md` de ce
 dépôt-là). Réponse à Q416 : « OVH, boîte commune du club d'abord ». Questions ouvertes : Q422 (durée de conservation de
 la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommandées sont appliquées en attendant.
+Lots 2 à 4 et notifications : demande d'Olivier du 2026-12-09 ; Q458 (canal de notification par défaut) répondue :
+option a, pastille et cloche pour tous, e-mail désactivé par défaut (§K).
 
 ## A. Décision
 
@@ -22,17 +24,21 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
   un cours).
 - **Qui voit la boîte** : les responsables du club seulement (`club_user.role` owner, manager ou admin, ou
   `club_user.is_admin`), comme le demande Q416. Pas les moniteurs ni les élèves, ni un compte club simple membre.
-- **Lot 1 en lecture seule** : rien n'est jamais écrit dans la boîte (lectures en `BODY.PEEK`, pas de `STORE`, pas de
-  déplacement). Ouvrir un e-mail le marque lu dans activibe seulement.
+- **Lot 1 en lecture seule** : rien n'est écrit dans la boîte par la synchro (lectures en `BODY.PEEK`). Ouvrir un
+  e-mail le marque lu dans activibe seulement.
+- **Lots 2 à 4** (§K) : le métier (statut, attribution, note, élève, cours) reste dans activibe ; seules des actions
+  explicites d'un responsable écrivent dans la boîte : envoi (SMTP du même fournisseur + copie dans « Envoyés »),
+  lu / non lu, archiver, déplacer, supprimer **vers la corbeille** (jamais de suppression définitive).
 
 ## B. Découpage
 
 | Lot | Contenu |
 | --- | --- |
-| **L1** (ce lot) | Connexion de la boîte commune (test avant enregistrement, mot de passe chiffré, confirmation forte), synchro entrante incrémentale de INBOX (`mailbox:sync`, tâche planifiée en pause), boîte de réception en lecture sûre, pièces jointes à la demande |
-| L2 | Métier : statut par e-mail « À traiter / Traité » (avec note), attribution à un responsable, rattachement à un élève (par adresse connue, proposé) ou à un cours ; filtres par statut et par personne |
-| L3 | Répondre, transférer, nouveau message **par la boîte** : envoi SMTP OVH (`ssl0.ovh.net:465`, mêmes identifiants), copie déposée dans « Envoyés » (`APPEND` IMAP, OVH ne la fait pas d'office), fil conservé (`In-Reply-To`, `References`) |
-| L4 | Actions miroir : marquer lu / non lu dans la boîte (`STORE \Seen`), déplacer vers un dossier, supprimer (corbeille) ; état local aligné sur la boîte |
+| **L1** (livré) | Connexion de la boîte commune (test avant enregistrement, mot de passe chiffré, confirmation forte), synchro entrante incrémentale de INBOX (`mailbox:sync`, tâche planifiée en pause), boîte de réception en lecture sûre, pièces jointes à la demande |
+| **L2** (livré, §K.1) | Métier : statut « À traiter / En cours / Traité », attribution à un responsable, note interne, rattachement à un élève (proposé par adresse connue) et à un cours ; filtres et compteurs |
+| **L3** (livré, §K.2) | Répondre, répondre à tous, transférer, nouveau message **par la boîte** : SMTP du même fournisseur (Email Pro `proN:587` STARTTLS, MX Plan `ssl0.ovh.net:465`), mêmes identifiants, copie dans « Envoyés » (`APPEND`), fil conservé, signature du club, journal des envois |
+| **L4** (livré, §K.3) | Actions miroir : lu / non lu dans la boîte (`STORE \Seen`), archiver, déplacer, supprimer vers la corbeille (`UID MOVE`) ; copie locale alignée |
+| **Notifications** (livré, §K.4) | Pastille (menu, tableau de bord), cloche, e-mail au choix de chacun (jamais par défaut, immédiat regroupé, récapitulatif quotidien) |
 
 ## C. Lot 1 — ce qui est livré
 
@@ -119,8 +125,7 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
   uid)`, index `(club_id, club_mailbox_id, received_at)`.
 - Cloisonnement : chaque lecture filtre `club_id` **et** la boîte du club de l'utilisateur ; un identifiant d'e-mail
   d'un autre club répond 404.
-- L2 ajoutera aux e-mails : `status` (à traiter / traité), `handled_by_user_id`, `handled_at`, `note`,
-  `assigned_user_id`, `student_id`, `lesson_id` (tous filtrés par `club_id`).
+- Ajouts des lots 2 à 4 : voir §K.5.
 
 ## E. Sécurité
 
@@ -131,11 +136,12 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
   false) : il contiendrait les e-mails. Rotation de `APP_KEY` = ressaisir le mot de passe de la boîte.
 - **Liste fermée de serveurs et de ports** (`MAILBOX_ALLOWED_IMAP_HOSTS`, `MAILBOX_ALLOWED_IMAP_PORTS`, défaut OVH et
   993) : l'écran ne peut pas servir à faire sonder une autre machine (réseau interne, métadonnées du cloud).
-- Certificat TLS du serveur vérifié (`validate_cert`). SSL/TLS seulement (pas de STARTTLS ni de clair en L1).
+- Certificat TLS du serveur vérifié (`validate_cert`). IMAP en SSL/TLS seulement. SMTP (L3) : SSL/TLS (465) ou
+  STARTTLS **obligatoire** (587, refus si le serveur ne le propose pas), jamais en clair.
 - Confirmation forte (mot de passe ou 2FA) pour connecter et déconnecter, plafonds de fréquence sur la connexion, la
   synchro immédiate et les pièces jointes.
 - Contenu reçu = donnée non fiable : HTML assaini deux fois, cadre isolé sans script, règle de sécurité du document,
-  pièces jamais rendues dans le navigateur. Aucun traitement automatique du contenu (pas d'IA) en L1.
+  pièces jamais rendues dans le navigateur. Aucun traitement automatique du contenu (pas d'IA).
 
 ## F. Bibliothèque IMAP
 
@@ -188,7 +194,8 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
   alors effacée et refaite (30 jours) ; l'état « lu » local est repris par `Message-ID`.
 - `SINCE` porte sur la date d'arrivée dans la boîte (pas l'en-tête `Date`) ; un e-mail ancien déplacé dans INBOX après
   la première synchro garde son ancienne date et n'est pas copié s'il est antérieur à la date de départ.
-- Dossiers autres que INBOX (Envoyés, sous-dossiers) : non synchronisés en L1 (Envoyés en L3).
+- Dossiers autres que INBOX (Envoyés, sous-dossiers) : non synchronisés ; « Envoyés » ne reçoit que la copie des
+  messages partis d'activibe (L3).
 - **Quota OVH** : la boîte garde sa propre limite (5 Go en MX Plan) ; la copie ne la consomme pas. Le nombre de
   connexions IMAP simultanées est limité par OVH : une seule connexion courte par passage, plus une par téléchargement.
 - Messages très longs : corps tronqués à 1 Mo (signalé à l'écran) ; pièces au-delà de 25 Mo : à ouvrir dans la boîte.
@@ -203,4 +210,136 @@ la copie), Q423 (fréquence de la synchro en production) ; les valeurs recommand
    `gcloud run jobs execute bookyourcoach-cron-mailbox-sync --region=europe-west9 --args=artisan,mailbox:sync,--dry-run --wait`
    (après `./infra/gcp/setup-scheduler-jobs.sh`, qui crée le job et son déclencheur en pause).
 3. Reprendre le déclencheur : `./infra/gcp/setup-scheduler-jobs.sh --resume mailbox-sync`.
-4. Mettre à jour le registre des traitements (§H).
+4. Mettre à jour le registre des traitements (§H, et §K.6 pour les envois et les notifications).
+5. Lots 2 à 4 : les migrations `2026_12_10_0900*` passent avec le déploiement (ajouts seulement ; `notifications.type`
+   devient une chaîne). Rien à saisir : l'envoi reprend le mot de passe déjà enregistré ; le serveur SMTP est déduit du
+   serveur IMAP. Faire un premier envoi d'essai vers une adresse à soi (« Nouveau message »), vérifier sa copie dans
+   « Éléments envoyés » du webmail OVH, puis une suppression d'essai (elle doit arriver dans « Éléments supprimés »).
+6. Signature : « Réglages de la boîte » › « Signature du club ».
+7. Récapitulatif quotidien par e-mail : après `./infra/gcp/setup-scheduler-jobs.sh` (job `mailbox-digest`, 7 h 45,
+   créé en pause), `./infra/gcp/setup-scheduler-jobs.sh --resume mailbox-digest` — utile seulement si des responsables
+   choisissent ce réglage. Les e-mails immédiats partent avec la synchro (pas de job en plus).
+
+## K. Lots 2 à 4 et notifications — ce qui est livré
+
+### K.1 Métier (L2), dans activibe seulement
+
+- **Statut** par e-mail : « À traiter » (défaut), « En cours », « Traité » (date et auteur gardés). Une réponse
+  envoyée depuis activibe peut passer l'e-mail en « Traité » (case cochée par défaut).
+- **Attribution** à un responsable du club (même liste que l'accès à la boîte) ; la personne reçoit une notification
+  dans la cloche (pas quand elle se l'attribue elle-même).
+- **Note interne** (2 000 caractères, jamais envoyée ni écrite dans la boîte).
+- **Élève et cours** : proposition des élèves du club dont l'adresse (ou celle du foyer) est l'expéditeur, jamais de
+  rattachement d'office ; recherche d'élève (nom, prénom, adresse, `whereLike`) et de cours (±60 jours autour
+  d'aujourd'hui pour l'élève choisi) **cloisonnées par `club_id`** ; un élève ou un cours d'un autre club → 422.
+- **Filtres** : statut (dont « à traiter ou en cours »), « pour moi », « personne », non lus, liés à un élève ou un
+  cours ; **compteurs** (non lus, à traiter, en cours, traités, pour moi, liés) en une requête.
+- UIDVALIDITY changé (copie refaite) : statut, attribution, note, élève et cours sont repris par `Message-ID`, comme
+  l'état lu.
+
+### K.2 Envoi par la boîte (L3)
+
+- **Répondre, répondre à tous, transférer, nouveau message**, depuis l'adresse de la boîte. Destinataires proposés par
+  le serveur : `Reply-To` sinon l'expéditeur ; « à tous » ajoute les autres destinataires et copies ; l'adresse de la
+  boîte n'est jamais remise en destinataire ; **aucune copie automatique à un tiers**. Sujet « RE : » / « TR : ».
+- **Serveur SMTP déduit du serveur IMAP** (liste fermée `mailbox.smtp_servers`, pas de saisie) :
+  `pro1|pro2|pro3.mail.ovh.net` → même serveur, **587 STARTTLS** (Email Pro / Exchange) ; `ssl0.ovh.net` et
+  `imap.mail.ovh.net` → `ssl0.ovh.net` / `smtp.mail.ovh.net`, **465 SSL** (MX Plan). Mêmes identifiants chiffrés que
+  l'IMAP (source : guides OVHcloud « Email Pro — configurer » et « MX Plan — configurer »).
+- **Fil conservé** : `In-Reply-To` = `Message-ID` de l'original, `References` = références de l'original + son
+  `Message-ID` (50 au plus) ; transfert : `References` seulement. `Message-ID` généré par activibe, sur le domaine de la
+  boîte.
+- **Copie dans « Envoyés »** : ni Exchange ni Zimbra ne la font pour un envoi SMTP authentifié → `APPEND` du message
+  exact envoyé, avec `\Seen`. Dossier trouvé (§K.3) par attribut `\Sent` sinon par nom ; introuvable ou refusé :
+  l'envoi est fait quand même, le journal l'indique (« copie non déposée »). L'original reçoit `\Answered`.
+- **Corps** : éditeur simple (gras, italique, souligné, listes, liens) ; HTML **assaini côté serveur**
+  (`OutgoingMailSanitizer` : paragraphes, mise en forme simple, liens `http(s)`/`mailto` seulement) + partie texte ;
+  **signature du club** (réglable, assainie de même) ; citation de l'original (réponse) ou bloc « Message transféré »
+  (transfert, avec ses pièces jointes lues dans la boîte si la case est cochée).
+- **Plafonds** : 30 destinataires, 10 pièces jointes, 10 Mo par pièce, 15 Mo par message (413 au-delà) ;
+  10 envois par minute et par responsable, 300 par jour et par club (`throttle:club-mailbox-send`). Retours à la ligne
+  refusés dans le sujet et les adresses (injection d'en-têtes).
+- **Pas de confirmation forte pour envoyer** (session 2FA du responsable suffit) ; elle reste exigée pour connecter et
+  déconnecter la boîte.
+- **Journal des envois** (`club_mailbox_sent_messages`) : qui, quand, type, sujet, destinataires, nombre de pièces,
+  copie déposée ou non. **Pas le corps** (il est dans « Envoyés » de la boîte). Affiché sous l'e-mail d'origine.
+- Échecs lisibles : identifiants refusés, serveur injoignable, destinataire refusé ; journal applicatif sans donnée
+  d'e-mail (compteurs seulement).
+
+### K.3 Actions miroir (L4) — Exchange (Email Pro) et Zimbra (MX Plan)
+
+- **Lu / non lu** : `UID STORE ±FLAGS.SILENT (\Seen)` dans la boîte, et `read_at` local. Ouvrir un e-mail reste local.
+- **Archiver, déplacer, supprimer** : `UID MOVE` (RFC 6851) vers le dossier cible, puis la copie locale est retirée.
+  **Supprimer = déplacer vers la corbeille**, jamais `\Deleted` + `EXPUNGE`, avec une confirmation à l'écran (« placé
+  dans la corbeille de la boîte, récupérable depuis le webmail »). Serveur **sans MOVE** : action refusée (pas de
+  repli COPY + EXPUNGE, qui risquerait d'effacer d'autres e-mails marqués). Exchange annonce MOVE depuis 2013 CU9 et
+  UIDPLUS depuis 2010 SP1 ; Zimbra les deux.
+- **Dossiers** (`MailboxFolderResolver`) : d'abord l'attribut SPECIAL-USE (`\Sent`, `\Trash`, `\Archive`, RFC 6154,
+  fourni par Zimbra), puis le nom : « Sent Items » / « Éléments envoyés » / « Sent » / « Envoyés » ; « Deleted Items » /
+  « Éléments supprimés » / « Trash » / « Corbeille » ; « Archive » / « Archives ». Exchange ne fournit pas toujours
+  les attributs et nomme les dossiers **dans la langue de la boîte** ; le chemin brut (UTF-7 modifié,
+  `&AMk-l&AOk-ments supprim&AOk-s`) est celui renvoyé au serveur. Les chemins trouvés sont retenus sur la boîte
+  (`sent_folder`, `trash_folder`, `archive_folder`). Pas de corbeille trouvée : rien n'est supprimé (422).
+- **Pas de boucle avec la synchro** : les déplacements prennent le verrou de la synchro (attente 5 s, sinon 409
+  « synchronisation en cours ») ; l'e-mail déplacé n'est plus dans INBOX, le passage suivant ne le recopie pas et ne
+  retire rien d'autre. E-mail déjà parti de la boîte : 404 et la copie suit.
+- `APPEND` n'exige pas UIDPLUS (la réponse `APPENDUID` n'est pas utilisée).
+
+### K.4 Notifications des nouveaux e-mails (Q458 = a)
+
+- **Nouveau** = copié par un passage de synchro, non lu dans la boîte, reçu depuis moins d'un jour et après la connexion
+  de la boîte (moins 1 h). La première copie (30 jours) et une copie refaite (UIDVALIDITY) ne notifient personne.
+- **Pastille** (toujours) : « N non lus / à traiter » sur le lien « Boîte e-mail » du menu (point rouge sur le menu
+  utilisateur) et sur le tableau de bord du club ; `GET /club/mailbox/counters` relu **toutes les 60 s** (un seul relevé
+  partagé), arrêté pour un compte sans accès (403) ou après 3 erreurs.
+- **Cloche** (par défaut oui, réglable) : **une** notification « N nouveaux e-mails » par responsable tant qu'elle
+  n'est pas lue (mise à jour, pas de doublon) ; un clic ouvre la boîte. Ni expéditeur ni sujet dans la cloche.
+- **E-mail** (par défaut **jamais**, réglable par chacun) : immédiat regroupé (au plus un toutes les 15 minutes,
+  envoyé par la synchro) ou récapitulatif quotidien (`mailbox:notify-digest`, 7 h 45). Contenu : **expéditeur et sujet
+  au plus** (20 lignes), lien vers activibe, jamais le corps ni les pièces. Anti-doublon par curseur (dernier e-mail
+  signalé) ; un e-mail traité ou lu entre-temps n'est plus signalé. Changer de réglage repart des e-mails à venir.
+- Destinataires : responsables du club ayant accès à la boîte (mêmes règles que `ClubMailboxAccess`), réglage
+  personnel (`club_mailbox_notification_settings`).
+- Cloche « un e-mail vous est attribué » (L2) : lien direct vers l'e-mail.
+
+### K.5 Données (migrations `2026_12_10_090000`, `090100`, `090200`, constructeur de schéma, MySQL/PostgreSQL/SQLite)
+
+- `club_mailbox_messages` : `status` (chaîne, défaut `todo`), `status_changed_at`, `status_changed_by_user_id`,
+  `assigned_user_id`, `assigned_at`, `note`, `note_updated_at`, `note_updated_by_user_id`, `student_id`, `lesson_id`
+  (clés étrangères `nullOnDelete`), `answered_at`, `answered_by_user_id`, `reply_to_addresses` (JSON),
+  `references_header`.
+- `club_mailboxes` : `signature_html`, `sent_folder`, `trash_folder`, `archive_folder`.
+- `club_mailbox_sent_messages` (journal des envois, §K.2) et `club_mailbox_notification_settings` (`in_app`,
+  `email_frequency` never | immediate | daily, curseur anti-doublon). Unique `(club_id, user_id)`.
+- `notifications.type` : énumération → **chaîne** (64), validée par l'application (règle PostgreSQL du projet) ; la
+  contrainte `notifications_type_check` est retirée d'abord sur PostgreSQL.
+
+### K.6 RGPD et coût
+
+- Journal des envois : métadonnées seulement (pas de corps), purgé avec la copie (90 jours, Q422) et à la déconnexion.
+- Notifications par e-mail : expéditeur et sujet au plus, envoyées seulement à qui les a choisies ; la cloche n'en
+  contient aucun. Registre des traitements : ajouter les envois depuis la boîte et les notifications.
+- Aucun envoi à un service tiers autre que le fournisseur de la boîte (SMTP OVH) et le relais d'e-mails d'activibe pour
+  les notifications choisies.
+- Coût : envois et actions = connexions courtes à la demande ; e-mails immédiats faits par la synchro existante ;
+  job `mailbox-digest` : 1 passage par jour (~0,10 $ par mois pour Cloud Scheduler au-delà des 3 tâches gratuites,
+  exécution négligeable). Pastille : une requête légère par minute et par responsable connecté.
+
+### K.7 API ajoutée (mêmes protections que §C)
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| GET | `/api/club/mailbox/messages?status=&assigned=me\|none&linked=1` | Filtres (en plus de `q`, `unread`) + `counters` |
+| PATCH | `/api/club/mailbox/messages/{id}` | Statut, attribution, note, élève, cours |
+| GET | `/api/club/mailbox/counters` | Compteurs de la pastille |
+| GET | `/api/club/mailbox/assignees`, `/link/students?q=`, `/link/lessons?student_id=` | Choix cloisonnés par club |
+| GET | `/api/club/mailbox/messages/{id}/draft?kind=` | Destinataires et sujet proposés |
+| POST | `/api/club/mailbox/send` (multipart) | Envoi par la boîte |
+| GET | `/api/club/mailbox/sent` | Journal des envois |
+| POST | `/api/club/mailbox/messages/{id}/seen\|archive\|trash\|move` | Actions miroir |
+| GET | `/api/club/mailbox/folders` | Dossiers de la boîte et rôles trouvés |
+| PUT | `/api/club/mailbox/signature` | Signature du club |
+| GET, PUT | `/api/club/mailbox/notification-settings` | Mes notifications |
+
+- `ForceJsonResponse` ne réécrit plus le `Content-Type` d'un envoi `multipart/form-data` (sinon les champs du
+  formulaire étaient perdus pour l'envoi avec pièces jointes).

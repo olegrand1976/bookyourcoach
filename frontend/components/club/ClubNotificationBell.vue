@@ -63,7 +63,7 @@
             <div
               v-for="notification in notifications"
               :key="notification.id"
-              @click="markAsRead(notification)"
+              @click="openNotification(notification)"
               class="p-4 hover:bg-gray-50 cursor-pointer transition-colors"
               :class="{ 'bg-blue-50': !notification.read }"
             >
@@ -73,7 +73,7 @@
                   <div
                     class="w-10 h-10 rounded-full flex items-center justify-center bg-blue-100"
                   >
-                    <span class="text-xl">ℹ️</span>
+                    <span class="text-xl">{{ notificationIcon(notification) }}</span>
                   </div>
                 </div>
 
@@ -177,6 +177,28 @@ async function markAsRead(notification: any) {
     unreadCount.value = Math.max(0, unreadCount.value - 1)
   } catch (error) {
     console.error('❌ Erreur marquage notification:', error)
+  }
+}
+
+// Notifications de la boîte e-mail du club : icône dédiée, et un clic ouvre la boîte.
+const MAILBOX_TYPES = ['mailbox_new_messages', 'mailbox_assigned']
+
+function notificationIcon(notification: any): string {
+  return MAILBOX_TYPES.includes(notification?.type) ? '📥' : 'ℹ️'
+}
+
+/** Lien interne seulement (jamais d'adresse externe venue des données). */
+function notificationLink(notification: any): string | null {
+  const url = notification?.data?.url
+  return typeof url === 'string' && url.startsWith('/club/') && !url.startsWith('//') ? url : null
+}
+
+async function openNotification(notification: any) {
+  await markAsRead(notification)
+  const link = notificationLink(notification)
+  if (link) {
+    showPanel.value = false
+    await navigateTo(link)
   }
 }
 

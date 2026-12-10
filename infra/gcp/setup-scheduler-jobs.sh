@@ -72,6 +72,9 @@ TASKS=(
   #   gcloud run jobs execute bookyourcoach-cron-mailbox-sync --region=europe-west9 \
   #     --args=artisan,mailbox:sync,--dry-run --wait
   "mailbox-sync|artisan,mailbox:sync|*/5 7-21 * * *|PAUSED"
+  # Récapitulatif quotidien des nouveaux e-mails, pour les responsables qui l'ont choisi
+  # (défaut : aucun, Q458). Un passage par jour, une fois par responsable au plus.
+  "mailbox-digest|artisan,mailbox:notify-digest|45 7 * * *|PAUSED"
 )
 
 WORK_DIR="$(mktemp -d)"

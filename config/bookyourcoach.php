@@ -165,6 +165,33 @@ return [
         'attachment_max_bytes' => (int) env('MAILBOX_ATTACHMENT_MAX_BYTES', 25 * 1024 * 1024),
         // Verrou anti-chevauchement d'un passage (secondes).
         'lock_seconds' => (int) env('MAILBOX_SYNC_LOCK_SECONDS', 600),
+
+        // Envoi (lot 3) : serveur SMTP du même fournisseur, déduit du serveur IMAP de la boîte
+        // (liste fermée, mêmes identifiants). Email Pro : 587 STARTTLS ; MX Plan : 465 SSL/TLS.
+        'smtp_servers' => [
+            'ssl0.ovh.net' => ['host' => 'ssl0.ovh.net', 'port' => 465, 'encryption' => 'ssl'],
+            'imap.mail.ovh.net' => ['host' => 'smtp.mail.ovh.net', 'port' => 465, 'encryption' => 'ssl'],
+            'pro1.mail.ovh.net' => ['host' => 'pro1.mail.ovh.net', 'port' => 587, 'encryption' => 'starttls'],
+            'pro2.mail.ovh.net' => ['host' => 'pro2.mail.ovh.net', 'port' => 587, 'encryption' => 'starttls'],
+            'pro3.mail.ovh.net' => ['host' => 'pro3.mail.ovh.net', 'port' => 587, 'encryption' => 'starttls'],
+        ],
+        // Destinataires (À + Cc) par message au plus.
+        'send_max_recipients' => (int) env('MAILBOX_SEND_MAX_RECIPIENTS', 30),
+        // Pièces jointes d'un envoi : nombre, taille par fichier et taille totale (octets).
+        'send_max_attachments' => (int) env('MAILBOX_SEND_MAX_ATTACHMENTS', 10),
+        'send_attachment_max_bytes' => (int) env('MAILBOX_SEND_ATTACHMENT_MAX_BYTES', 10 * 1024 * 1024),
+        'send_total_max_bytes' => (int) env('MAILBOX_SEND_TOTAL_MAX_BYTES', 15 * 1024 * 1024),
+        // Plafonds d'envoi : par responsable et par minute, par club et par jour.
+        'send_per_minute' => (int) env('MAILBOX_SEND_PER_MINUTE', 10),
+        'send_per_day_per_club' => (int) env('MAILBOX_SEND_PER_DAY_PER_CLUB', 300),
+
+        // Notifications des nouveaux e-mails (Q458 : cloche oui, e-mail jamais par défaut).
+        'notify_in_app_default' => filter_var(env('MAILBOX_NOTIFY_IN_APP_DEFAULT', true), FILTER_VALIDATE_BOOLEAN),
+        'notify_email_default' => env('MAILBOX_NOTIFY_EMAIL_DEFAULT', 'never'),
+        // E-mail « immédiat regroupé » : au plus un par responsable sur cet intervalle (minutes).
+        'notify_email_min_interval_minutes' => (int) env('MAILBOX_NOTIFY_EMAIL_MIN_INTERVAL', 15),
+        // Lignes (expéditeur + sujet) au plus dans un e-mail de notification.
+        'notify_email_max_lines' => (int) env('MAILBOX_NOTIFY_EMAIL_MAX_LINES', 20),
     ],
 
 ];

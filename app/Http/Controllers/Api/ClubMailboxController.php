@@ -8,15 +8,21 @@ use App\Http\Requests\ClubMailbox\ConnectClubMailboxRequest;
 use App\Http\Resources\ClubMailboxResource;
 use App\Models\Club;
 use App\Models\ClubMailbox;
+use App\Models\ClubMailboxMessage;
+use App\Models\ClubMailboxNotificationSetting;
 use App\Services\Mailbox\ClubMailboxAccess;
+use App\Services\Mailbox\ClubMailboxCounters;
 use App\Services\Mailbox\ClubMailboxService;
 use App\Services\Mailbox\ImapException;
 use App\Services\Mailbox\MailboxActionConfirmation;
+use App\Services\Mailbox\MailboxActionService;
 use App\Services\Mailbox\MailboxSyncReport;
 use App\Services\Mailbox\MailboxSyncService;
+use App\Services\Mailbox\OutgoingMailSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 /**
  * Boîte e-mail commune du club (messagerie miroir, lot 1) : état, connexion,
@@ -29,6 +35,9 @@ class ClubMailboxController extends Controller
         private readonly ClubMailboxService $mailboxes,
         private readonly MailboxActionConfirmation $confirmation,
         private readonly MailboxSyncService $sync,
+        private readonly ClubMailboxCounters $counters,
+        private readonly MailboxActionService $actions,
+        private readonly OutgoingMailSanitizer $outgoing,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -146,6 +155,122 @@ class ClubMailboxController extends Controller
                 ? $report->fetched.' e-mail(s) copié(s)'.($report->pending > 0 ? ', '.$report->pending.' restant(s) au prochain passage.' : '.')
                 : $report->error,
         ], $ok ? 200 : 422);
+    }
+
+    /**
+     * Compteurs légers pour la pastille du menu et du tableau de bord (relus toutes les
+     * minutes par l'écran). Sans boîte : tout à zéro.
+     */
+    public function counters(Request $request): JsonResponse
+    {
+        $club = $this->access->adminClub($request->user());
+        if (! $club) {
+            return $this->forbidden();
+        }
+        $mailbox = ClubMailbox::query()->where('club_id', $club->id)->first();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'connected' => $mailbox !== null,
+                'status' => $mailbox?->status,
+                'counters' => $mailbox ? $this->counters->for($mailbox, $request->user()) : null,
+                'last_synced_at' => $mailbox?->last_synced_at?->toIso8601String(),
+            ],
+            'message' => null,
+        ]);
+    }
+
+    /** Dossiers de la boîte (LIST), pour « Déplacer ». */
+    public function folders(Request $request): JsonResponse
+    {
+        $club = $this->access->adminClub($request->user());
+        if (! $club) {
+            return $this->forbidden();
+        }
+        $mailbox = $this->mailbox($club);
+        if (! $mailbox) {
+            return response()->json(['success' => false, 'message' => 'Aucune boîte connectée.'], 404);
+        }
+
+        try {
+            $folders = $this->actions->folders($mailbox);
+        } catch (ImapException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 502);
+        }
+
+        return response()->json(['success' => true, 'data' => ['folders' => $folders], 'message' => null]);
+    }
+
+    /**
+     * Signature du club, ajoutée sous chaque message envoyé. Pas de confirmation forte :
+     * elle ne touche ni à la connexion ni aux identifiants de la boîte.
+     */
+    public function signature(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['signature_html' => ['nullable', 'string', 'max:10000']]);
+        $club = $this->access->adminClub($request->user());
+        if (! $club) {
+            return $this->forbidden();
+        }
+        $mailbox = $this->mailbox($club);
+        if (! $mailbox) {
+            return response()->json(['success' => false, 'message' => 'Aucune boîte connectée.'], 404);
+        }
+
+        $clean = $this->outgoing->sanitize($validated['signature_html'] ?? null);
+        $mailbox->forceFill(['signature_html' => $clean === '' ? null : $clean])->save();
+
+        return response()->json([
+            'success' => true,
+            'data' => ['mailbox' => new ClubMailboxResource($this->mailbox($club))],
+            'message' => 'Signature enregistrée.',
+        ]);
+    }
+
+    /** Réglage personnel des notifications de nouveaux e-mails. */
+    public function notificationSettings(Request $request): JsonResponse
+    {
+        $club = $this->access->adminClub($request->user());
+        if (! $club) {
+            return $this->forbidden();
+        }
+
+        if ($request->isMethod('put')) {
+            $validated = $request->validate([
+                'in_app' => ['required', 'boolean'],
+                'email_frequency' => ['required', 'string', Rule::in(ClubMailboxNotificationSetting::EMAIL_FREQUENCIES)],
+            ]);
+
+            $settings = ClubMailboxNotificationSetting::for($club->id, $request->user()->id);
+            $changedFrequency = $settings->email_frequency !== $validated['email_frequency'] || ! $settings->exists;
+            $settings->fill([
+                'in_app' => (bool) $validated['in_app'],
+                'email_frequency' => $validated['email_frequency'],
+            ]);
+            if ($changedFrequency) {
+                // Les e-mails déjà dans la boîte ne sont pas signalés après coup : seulement les suivants.
+                $settings->last_emailed_message_id = (int) ClubMailboxMessage::query()->forClub($club->id)->max('id');
+                $settings->last_emailed_at = null;
+            }
+            $settings->save();
+        } else {
+            $settings = ClubMailboxNotificationSetting::for($club->id, $request->user()->id);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'in_app' => (bool) $settings->in_app,
+                'email_frequency' => $settings->email_frequency,
+                'email' => $request->user()->email,
+                'defaults' => [
+                    'in_app' => (bool) config('bookyourcoach.mailbox.notify_in_app_default', true),
+                    'email_frequency' => ClubMailboxNotificationSetting::defaultEmailFrequency(),
+                ],
+            ],
+            'message' => $request->isMethod('put') ? 'Réglage enregistré.' : null,
+        ]);
     }
 
     private function mailbox(Club $club): ?ClubMailbox

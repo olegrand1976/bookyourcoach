@@ -20,6 +20,10 @@ class IndexClubMailboxMessagesRequest extends FormRequest
             'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
             'q' => ['sometimes', 'nullable', 'string', 'max:200'],
             'unread' => ['sometimes', 'boolean'],
+            // Lot 2 : statut (« open » = à traiter ou en cours), attribution, rattachement.
+            'status' => ['sometimes', 'nullable', 'string', 'in:todo,in_progress,done,open'],
+            'assigned' => ['sometimes', 'nullable', 'string', 'in:me,none,any'],
+            'linked' => ['sometimes', 'boolean'],
         ];
     }
 }

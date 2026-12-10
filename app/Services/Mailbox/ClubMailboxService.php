@@ -5,6 +5,7 @@ namespace App\Services\Mailbox;
 use App\Models\Club;
 use App\Models\ClubMailbox;
 use App\Models\ClubMailboxMessage;
+use App\Models\ClubMailboxSentMessage;
 use App\Models\User;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -182,6 +183,12 @@ class ClubMailboxService
 
     private function deleteWithCopy(ClubMailbox $mailbox): int
     {
+        // Journal des envois (destinataires, sujets) : effacé avec la copie.
+        ClubMailboxSentMessage::query()
+            ->where('club_id', $mailbox->club_id)
+            ->where('club_mailbox_id', $mailbox->id)
+            ->delete();
+
         $deleted = ClubMailboxMessage::query()
             ->where('club_id', $mailbox->club_id)
             ->where('club_mailbox_id', $mailbox->id)

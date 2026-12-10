@@ -39,6 +39,9 @@
                   class="flex items-center space-x-2 text-gray-900 hover:text-gray-700 bg-gray-50 px-4 py-2 rounded-lg transition-colors">
                   <span class="text-lg">👤</span>
                   <span class="font-medium">{{ userName }}</span>
+                  <span v-if="mailboxBadge" class="inline-block w-2 h-2 rounded-full bg-red-600" :title="mailboxBadgeLabel" data-testid="menu-mailbox-dot">
+                    <span class="sr-only">{{ mailboxBadgeLabel }}</span>
+                  </span>
                   <ChevronDownIcon class="w-4 h-4" />
                 </button>
 
@@ -149,6 +152,9 @@
                     class="flex items-center space-x-2 w-full text-left px-4 py-3 text-gray-700 hover:bg-gray-100 transition-colors">
                     <span>📥</span>
                     <span>Boîte e-mail</span>
+                    <span v-if="mailboxBadge" class="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" :title="mailboxBadgeLabel" data-testid="menu-mailbox-badge">
+                      {{ mailboxBadge }}<span class="sr-only"> ({{ mailboxBadgeLabel }})</span>
+                    </span>
                   </NuxtLink>
                   <NuxtLink v-if="isClub" to="/club/volunteer-letter" @click="userMenuOpen = false"
                     class="flex items-center space-x-2 w-full text-left px-4 py-3 text-gray-700 hover:bg-gray-100 transition-colors">
@@ -277,6 +283,13 @@ import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import AppVersion from '~/components/AppVersion.vue'
 import { useToast } from '~/composables/useToast'
 import {
+  mailboxBadgeText,
+  mailboxBadgeTitle,
+  resetMailboxCounters,
+  startMailboxCounters,
+  useMailboxCounters,
+} from '~/composables/useClubMailbox'
+import {
   CURRENT_CLUB_ANNOUNCEMENT,
   dismissAnnouncement,
   isAnnouncementDismissed,
@@ -315,6 +328,28 @@ const onSwitchRole = async (role) => {
     switchingRole.value = false
   }
 }
+
+// Pastille « Boîte e-mail » : non lus / à traiter, relevé léger toutes les minutes pour le compte
+// club connecté (arrêté pour un membre sans accès à la boîte, 403). Relancé au changement de compte.
+const { counters: mailboxCounters } = useMailboxCounters()
+const mailboxBadge = computed(() => (isClub.value ? mailboxBadgeText(mailboxCounters.value) : ''))
+const mailboxBadgeLabel = computed(() => mailboxBadgeTitle(mailboxCounters.value))
+let stopMailboxCounters = null
+const mailboxAccount = computed(() => (isAuthenticated.value && isClub.value ? authStore.user?.id ?? null : null))
+
+function followMailboxCounters(accountId) {
+  stopMailboxCounters?.()
+  stopMailboxCounters = null
+  resetMailboxCounters()
+  if (accountId) stopMailboxCounters = startMailboxCounters()
+}
+
+onMounted(() => followMailboxCounters(mailboxAccount.value))
+watch(mailboxAccount, followMailboxCounters)
+onUnmounted(() => {
+  stopMailboxCounters?.()
+  stopMailboxCounters = null
+})
 
 // Annonce de nouveautés destinée aux clubs : affichée au premier affichage après connexion,
 // puis plus jamais une fois fermée. L'état est lu côté client uniquement (SSR-safe).

@@ -1,8 +1,10 @@
 /**
- * Boîte e-mail commune du club (messagerie miroir, lot 1 : lecture).
- * Fonctions pures partagées par les écrans « Boîte e-mail » et « Réglages de la boîte ».
+ * Boîte e-mail commune du club (messagerie miroir, lots 1 à 4 et notifications).
+ * Fonctions pures partagées par les écrans « Boîte e-mail » et « Réglages de la boîte »,
+ * et compteurs partagés de la pastille (menu, tableau de bord).
  * Voir docs/SPEC_MESSAGERIE_MIROIR.md.
  */
+import { ref } from 'vue'
 
 export type MailAddress = { email: string; name?: string | null }
 
@@ -19,6 +21,49 @@ export type ClubMailbox = {
   connected_at: string | null
   messages_count?: number
   unread_count?: number
+  can_send?: boolean
+  smtp_host?: string | null
+  signature_html?: string | null
+  folders?: { sent: string | null; trash: string | null; archive: string | null }
+}
+
+export type MailStatus = 'todo' | 'in_progress' | 'done'
+
+export const MAIL_STATUS_OPTIONS: { value: MailStatus; label: string }[] = [
+  { value: 'todo', label: 'À traiter' },
+  { value: 'in_progress', label: 'En cours' },
+  { value: 'done', label: 'Traité' },
+]
+
+export type MailboxCounters = {
+  total: number
+  unread: number
+  todo: number
+  in_progress: number
+  done: number
+  open: number
+  assigned_to_me: number
+  linked: number
+}
+
+export type MailSentEntry = {
+  id: number
+  kind: 'new' | 'reply' | 'reply_all' | 'forward'
+  kind_label: string
+  subject: string | null
+  to: MailAddress[]
+  cc: MailAddress[]
+  attachments_count: number
+  copied_to_sent: boolean
+  sent_at: string | null
+  sent_by: { id: number; name: string } | null
+}
+
+export type ComposeKind = 'new' | 'reply' | 'reply_all' | 'forward'
+
+export type MailboxNotificationSettings = {
+  in_app: boolean
+  email_frequency: 'never' | 'immediate' | 'daily'
 }
 
 export type MailboxDefaults = {
@@ -37,6 +82,13 @@ export type MailSummary = {
   received_at: string | null
   read: boolean
   has_attachments: boolean
+  status?: MailStatus
+  status_label?: string
+  assigned_user?: { id: number; name: string } | null
+  has_note?: boolean
+  student?: { id: number; name: string } | null
+  lesson?: { id: number; start_time: string | null; label?: string } | null
+  answered?: boolean
 }
 
 export type MailAttachment = { index: number; name: string; type: string; size: number | null }
@@ -49,6 +101,10 @@ export type MailDetail = MailSummary & {
   has_remote_images: boolean
   body_truncated: boolean
   attachments: MailAttachment[]
+  reply_to?: MailAddress[]
+  note?: string | null
+  sent?: MailSentEntry[]
+  suggested_students?: { id: number; name: string }[]
 }
 
 export type MailboxConfirmation =
@@ -135,4 +191,117 @@ export function mailboxErrorMessage(error: any, fallback: string): string {
   const data = error?.response?.data
   const firstValidation = data?.errors ? Object.values(data.errors).flat()[0] : null
   return (typeof firstValidation === 'string' && firstValidation) || data?.message || fallback
+}
+
+export function mailStatusLabel(status: MailStatus | string | null | undefined): string {
+  return MAIL_STATUS_OPTIONS.find(o => o.value === status)?.label ?? 'À traiter'
+}
+
+/** Liste d'adresses saisie (virgules, points-virgules, espaces ou retours) → adresses uniques. */
+export function parseRecipients(value: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of value.split(/[,;\s]+/)) {
+    const email = raw.trim().replace(/^<|>$/g, '')
+    if (!email) continue
+    const key = email.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(email)
+  }
+  return out
+}
+
+export function invalidRecipients(emails: string[]): string[] {
+  return emails.filter(e => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(e))
+}
+
+export function recipientsToText(addresses: MailAddress[] | null | undefined): string {
+  return (addresses ?? []).map(a => a.email).join(', ')
+}
+
+/** Libellé court de la pastille : non lus d'abord, sinon à traiter. */
+export function mailboxBadgeText(counters: Pick<MailboxCounters, 'unread' | 'open'> | null | undefined): string {
+  if (!counters) return ''
+  const n = counters.unread > 0 ? counters.unread : counters.open
+  if (n <= 0) return ''
+  return n > 99 ? '99+' : String(n)
+}
+
+export function mailboxBadgeTitle(counters: Pick<MailboxCounters, 'unread' | 'open' | 'assigned_to_me'> | null | undefined): string {
+  if (!counters) return ''
+  const parts = [`${counters.unread} non lu${counters.unread > 1 ? 's' : ''}`, `${counters.open} à traiter`]
+  if (counters.assigned_to_me) parts.push(`${counters.assigned_to_me} pour vous`)
+  return parts.join(' · ')
+}
+
+// ---------------------------------------------------------------------------------------
+// Pastille partagée (menu « Boîte e-mail », tableau de bord) : un seul relevé léger par
+// minute pour toute l'application, arrêté si le compte n'a pas accès à la boîte (403) ou
+// après des erreurs répétées. Les écrans qui changent l'état appellent refreshMailboxCounters().
+// ---------------------------------------------------------------------------------------
+
+export const MAILBOX_COUNTERS_INTERVAL_MS = 60_000
+
+const sharedCounters = ref<MailboxCounters | null>(null)
+const sharedConnected = ref(false)
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let subscribers = 0
+let failures = 0
+let forbidden = false
+
+export async function refreshMailboxCounters(): Promise<void> {
+  if (forbidden) return
+  try {
+    const res = await useNuxtApp().$api.get('/club/mailbox/counters')
+    const data = res?.data?.data ?? {}
+    sharedConnected.value = !!data.connected
+    sharedCounters.value = data.counters ?? null
+    failures = 0
+  } catch (e: any) {
+    const status = e?.response?.status
+    if (status === 403 || status === 401) {
+      forbidden = true
+      sharedCounters.value = null
+      stopPolling()
+      return
+    }
+    failures++
+    if (failures >= 3) stopPolling()
+  }
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+/** À appeler dans onMounted ; la fonction renvoyée s'appelle dans onUnmounted. */
+export function startMailboxCounters(): () => void {
+  subscribers++
+  if (!pollTimer && !forbidden) {
+    failures = 0
+    refreshMailboxCounters()
+    pollTimer = setInterval(refreshMailboxCounters, MAILBOX_COUNTERS_INTERVAL_MS)
+  }
+  return () => {
+    subscribers = Math.max(0, subscribers - 1)
+    if (subscribers === 0) stopPolling()
+  }
+}
+
+export function useMailboxCounters() {
+  return { counters: sharedCounters, connected: sharedConnected, refresh: refreshMailboxCounters }
+}
+
+/** Remise à zéro (changement de compte, tests). */
+export function resetMailboxCounters(): void {
+  stopPolling()
+  subscribers = 0
+  failures = 0
+  forbidden = false
+  sharedCounters.value = null
+  sharedConnected.value = false
 }

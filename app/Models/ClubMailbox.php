@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Mailbox\ImapCredentials;
+use App\Services\Mailbox\SmtpCredentials;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -38,6 +39,10 @@ class ClubMailbox extends Model
         'sync_since',
         'connected_by_user_id',
         'connected_at',
+        'signature_html',
+        'sent_folder',
+        'trash_folder',
+        'archive_folder',
     ];
 
     protected $hidden = ['password'];
@@ -63,6 +68,31 @@ class ClubMailbox extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(ClubMailboxMessage::class);
+    }
+
+    public function sentMessages(): HasMany
+    {
+        return $this->hasMany(ClubMailboxSentMessage::class);
+    }
+
+    /**
+     * Serveur d'envoi du même fournisseur, déduit du serveur IMAP (liste fermée,
+     * bookyourcoach.mailbox.smtp_servers), mêmes identifiants. Null : envoi impossible.
+     */
+    public function smtpCredentials(): ?SmtpCredentials
+    {
+        $server = config('bookyourcoach.mailbox.smtp_servers', [])[strtolower((string) $this->imap_host)] ?? null;
+        if (! is_array($server) || empty($server['host']) || empty($server['port'])) {
+            return null;
+        }
+
+        return new SmtpCredentials(
+            host: (string) $server['host'],
+            port: (int) $server['port'],
+            encryption: ($server['encryption'] ?? 'ssl') === SmtpCredentials::STARTTLS ? SmtpCredentials::STARTTLS : SmtpCredentials::SSL,
+            username: $this->username,
+            password: (string) $this->password,
+        );
     }
 
     public function credentials(): ImapCredentials

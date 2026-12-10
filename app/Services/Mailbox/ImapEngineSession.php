@@ -16,6 +16,11 @@ use Throwable;
  * Session sur INBOX. Les en-têtes et la structure MIME sont lus d'abord ; seuls les
  * corps texte et HTML sont ensuite téléchargés (les pièces jointes restent dans la
  * boîte). Lectures en BODY.PEEK : rien n'est marqué lu.
+ *
+ * Écritures (lots 3 et 4) : UID STORE ±\Seen / +\Answered, UID MOVE (seulement si le
+ * serveur annonce MOVE : Exchange 2013 CU9 et suivants, Zimbra 8.8 et suivants ; sinon
+ * refus, plutôt que COPY + \Deleted + EXPUNGE qui effacerait aussi les e-mails marqués
+ * supprimés par un autre logiciel), APPEND sans attendre d'APPENDUID (UIDPLUS facultatif).
  */
 class ImapEngineSession implements ImapSession
 {
@@ -101,6 +106,72 @@ class ImapEngineSession implements ImapSession
         });
     }
 
+    public function folders(): array
+    {
+        return $this->guard(function () {
+            $folders = [];
+            foreach ($this->mailbox->folders()->get('*') as $folder) {
+                $folders[] = new ImapFolderInfo(
+                    path: $folder->path(),
+                    name: $folder->name(),
+                    flags: array_values(array_map('strval', $folder->flags())),
+                );
+            }
+
+            return $folders;
+        });
+    }
+
+    public function supportsMove(): bool
+    {
+        return $this->guard(fn () => in_array('MOVE', array_map('strtoupper', $this->mailbox->capabilities()), true));
+    }
+
+    public function setSeen(int $uid, bool $seen): bool
+    {
+        return $this->guard(function () use ($uid, $seen) {
+            if (! $this->inInbox($uid)) {
+                return false;
+            }
+            $this->mailbox->connection()->store(['\\Seen'], $uid, mode: $seen ? '+' : '-');
+
+            return true;
+        });
+    }
+
+    public function markAnswered(int $uid): bool
+    {
+        return $this->guard(function () use ($uid) {
+            if (! $this->inInbox($uid)) {
+                return false;
+            }
+            $this->mailbox->connection()->store(['\\Answered'], $uid, mode: '+');
+
+            return true;
+        });
+    }
+
+    public function moveTo(int $uid, string $folderPath): bool
+    {
+        if (! $this->supportsMove()) {
+            throw ImapException::unsupported();
+        }
+
+        return $this->guard(function () use ($uid, $folderPath) {
+            if (! $this->inInbox($uid)) {
+                return false;
+            }
+            $this->mailbox->connection()->move($folderPath, $uid);
+
+            return true;
+        });
+    }
+
+    public function append(string $folderPath, string $rawMessage, array $flags = []): void
+    {
+        $this->guard(fn () => $this->mailbox->connection()->append($folderPath, $rawMessage, $flags ?: null));
+    }
+
     public function close(): void
     {
         $this->mailbox->disconnect();
@@ -145,7 +216,36 @@ class ImapEngineSession implements ImapSession
             attachments: $attachments,
             seen: $message->isSeen(),
             size: $message->size(),
+            replyTo: array_values(array_filter([$this->address($message->replyTo())])),
+            references: $this->references($message),
         );
+    }
+
+    /** En-tête References réécrit proprement (« <id1> <id2> »), 50 identifiants au plus. */
+    private function references(Message $message): ?string
+    {
+        $header = $message->header('References');
+        if ($header === null) {
+            return null;
+        }
+
+        $ids = [];
+        foreach ($header->getParts() as $part) {
+            $id = trim((string) $part->getValue(), " <>\t\r\n");
+            if ($id !== '' && ! preg_match('/[\s<>]/', $id)) {
+                $ids[] = '<'.$id.'>';
+            }
+        }
+
+        return $ids === [] ? null : implode(' ', array_slice($ids, -50));
+    }
+
+    /** L'e-mail est-il encore dans INBOX ? (sélectionne INBOX au passage) */
+    private function inInbox(int $uid): bool
+    {
+        $uids = $this->inbox->messages()->uid($uid)->uids()->all();
+
+        return in_array($uid, array_map('intval', $uids), true);
     }
 
     private function address(?Address $address): ?ImapAddress
