@@ -111,6 +111,10 @@ question qui attend une décision ou une action d'une personne (métier, techniq
 fusion refusée…) passe par le portail des questions. **Jamais** dans la passation (refusé), une issue, un mail, le texte
 libre d'une PR ou une spec seule.
 
+- **Écrire lisible** (10/12/2026) : titre = la décision demandée, en une phrase ; contexte = 3 à 6 lignes en langage
+  clair (le constat, ce que la réponse change) ; puis une ligne `---` seule et **seulement après** : commandes,
+  empreintes, chemins, URL (repliés sous « Détails techniques » au portail) ; conséquence d'une option : 200
+  caractères au plus. Plus de 900 caractères avant `---` : la question passe, avec un avertissement.
 - **Session sur l'i3** : `question poser --projet bookyourcoach --type metier|technique --titre "…" --option "libellé|conséquence"
   --option "…" [--recommande a] [--bloque "…"] [--suite-de Qn] < contexte.txt`.
 - **ThinkPad ou Z620** : `passation question poser --json < question.json` (mêmes champs, en JSON ; relais vers l'i3).
