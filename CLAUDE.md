@@ -115,6 +115,10 @@ libre d'une PR ou une spec seule.
   clair (le constat, ce que la réponse change) ; puis une ligne `---` seule et **seulement après** : commandes,
   empreintes, chemins, URL (repliés sous « Détails techniques » au portail) ; conséquence d'une option : 200
   caractères au plus. Plus de 900 caractères avant `---` : la question passe, avec un avertissement.
+- **Commandes à lancer par une personne** (règle d'Olivier, 10/12/2026) : toujours la **machine** et les **commandes
+  elles-mêmes, visibles** — `--nature action` (ou `accord`) avec `--commande` / `--commande-fichier`, dont la première
+  ligne est « Sur <machine>, dans un vrai terminal (ssh -t <machine>) : » ; l'option dit « sur <machine> : les N
+  commandes ci-dessous ». Jamais seulement sous `---` (replié) ni sans machine.
 - **Session sur l'i3** : `question poser --projet bookyourcoach --type metier|technique --titre "…" --option "libellé|conséquence"
   --option "…" [--recommande a] [--bloque "…"] [--suite-de Qn] < contexte.txt`.
 - **ThinkPad ou Z620** : `passation question poser --json < question.json` (mêmes champs, en JSON ; relais vers l'i3).
