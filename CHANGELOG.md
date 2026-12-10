@@ -4,6 +4,24 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.2.0] — 2026-12-10
+
+### Ajouté
+- **Messagerie miroir, lots 2 à 4 et notifications** (#63) : suivi interne (statut, attribution, note, élève et cours
+  liés, filtres, compteurs ; repris par Message-ID si l'UIDVALIDITY change) ; envoi par la boîte (SMTP déduit du serveur
+  IMAP en liste fermée : Email Pro `proN:587` STARTTLS, MX Plan `ssl0:465` ; fil `In-Reply-To`/`References`, `APPEND`
+  dans « Envoyés » trouvé par SPECIAL-USE puis par nom, `\Answered`, corps assaini, signature, pièces jointes bornées,
+  plafonds 10/min par responsable et 300/jour par club, journal sans corps) ; actions miroir (`\Seen`, archiver,
+  déplacer, supprimer par `UID MOVE` vers la corbeille, jamais d'EXPUNGE) ; notifications (pastille, cloche regroupée,
+  e-mail facultatif immédiat ou quotidien `mailbox:notify-digest`, tâche `mailbox-digest` en pause).
+
+### Corrigé
+- **Envois de fichiers** (#63) : `ForceJsonResponse` ne réécrit plus le `Content-Type` d'une requête
+  `multipart/form-data` (les champs du formulaire étaient perdus).
+
+### Base de données
+- `notifications.type` : énumération → chaîne de 64 caractères (contrainte retirée d'abord sur PostgreSQL).
+
 ## [2.1.1] — 2026-12-09
 
 ### Infrastructure

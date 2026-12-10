@@ -6,6 +6,28 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.2.0',
+    date: '2026-12-10',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : chaque message peut recevoir un statut (à traiter, en cours, traité), être attribué à un responsable, porter une note interne et être relié à un élève ou à un cours. Filtres et compteurs permettent de retrouver ce qui reste à faire.',
+      },
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : vous pouvez répondre, répondre à tous, transférer ou écrire un nouveau message depuis activibe, avec pièces jointes et la signature du club. Le message part de l’adresse du club et une copie est rangée dans les éléments envoyés de votre boîte.',
+      },
+      {
+        profil: 'club',
+        texte: 'Boîte e-mail : marquer comme lu ou non lu, archiver, déplacer ou supprimer un message s’applique aussi dans votre boîte. Un message supprimé va dans la corbeille de la boîte, il n’est jamais effacé définitivement.',
+      },
+      {
+        profil: 'club',
+        texte: 'Nouveaux e-mails : une pastille sur le menu « Boîte e-mail » et sur le tableau de bord indique les messages non lus et à traiter, et la cloche vous prévient de leur arrivée. Un e-mail de rappel (regroupé ou quotidien) peut être activé dans les réglages ; il ne reprend que l’expéditeur et le sujet.',
+      },
+    ],
+  },
+  {
     version: '2.1.0',
     date: '2026-12-09',
     changements: [
