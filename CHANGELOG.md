@@ -7,12 +7,12 @@ simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtr
 ## [2.2.1] — 2026-12-11
 
 ### Corrigé
-- **« Réactiver le cours prévu » créait un doublon** (PR_NUM) : le cours existant était cherché avec le moniteur de la
+- **« Réactiver le cours prévu » créait un doublon** (#66) : le cours existant était cherché avec le moniteur de la
   série (`LegacyRecurringSlotService::materializeLessonForSingleDate`). Quand le moniteur du cours avait changé, le
   cours annulé par l'élève n'était pas retrouvé et un second cours, confirmé, était créé (sans trace). Recherche par
   élève + horaire exact, quel que soit le moniteur (celui de la série d'abord) ; un cours actif d'un autre moniteur est
   renvoyé comme « déjà présent ». La création depuis le planning est désormais journalisée (`created`, série, auteur).
-- **« Tous les cours futurs » ne suivait pas la série sur le carnet suivant** (PR_NUM) :
+- **« Tous les cours futurs » ne suivait pas la série sur le carnet suivant** (#66) :
   `SubscriptionRecurringSlotRelocationService::findActiveSlotsForSchedule` et
   `LessonDeletionService::queryFutureLessonsForSameSlot` (action `update`) se limitaient à l'abonnement du cours
   modifié. Après bascule de la série sur le carnet suivant, la série et ses cours gardaient l'ancien moniteur ou
