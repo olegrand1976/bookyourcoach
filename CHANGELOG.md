@@ -18,6 +18,10 @@ simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtr
   modifié. Après bascule de la série sur le carnet suivant, la série et ses cours gardaient l'ancien moniteur ou
   l'ancien horaire. Recherche étendue aux abonnements de l'élève dans le club (`SubscriptionInstance::idsWithSameStudentInClub`) ;
   les séries terminées avant la date du cours sont ignorées. Suppression et annulation gardent leur périmètre.
+- **Tableau de bord enseignant : cours des jours de congé du club encore affichés** (#66) : `GET /teacher/dashboard`
+  (prochains cours, cours récents, statistiques, heures), `GET /teacher/dashboard-simple` et `GET /teacher/earnings`
+  ne filtraient pas `ClubClosureDay`, contrairement à `GET /teacher/lessons` et à la paie. Exclusion par
+  `ClubClosureDayService::excludeClosedDaysFromQuery`. Côté élève, déjà conforme (exclus ou marqués « Fermeture club »).
 
 ## [2.2.0] — 2026-12-10
 

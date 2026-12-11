@@ -17,6 +17,10 @@ export const NOUVEAUTES: VersionNouveautes[] = [
         profil: 'club',
         texte: 'Modifier un cours pour « tous les cours futurs » (moniteur ou horaire) s’applique aussi aux cours déjà prévus sur l’abonnement suivant de l’élève et à sa série.',
       },
+      {
+        profil: 'enseignant',
+        texte: 'Tableau de bord : les cours tombant un jour de congé du club n’apparaissent plus dans vos prochains cours, et ne comptent plus dans vos statistiques ni dans vos revenus.',
+      },
     ],
   },
   {
