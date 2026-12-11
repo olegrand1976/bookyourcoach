@@ -195,7 +195,20 @@ class LessonDeletionService
         $lessonStartTime = $lessonStartDateTime->format('H:i:s');
         $lessonEndTime = $lessonEndDateTime->format('H:i:s');
 
-        $query = $subscriptionInstance->lessons()
+        // Mise à jour « tous les cours futurs » : la série a pu basculer sur le carnet suivant de
+        // l'élève, ses cours futurs portent alors cet autre abonnement. Suppression et annulation
+        // gardent leur périmètre (cet abonnement seul).
+        $query = $action === 'update'
+            ? Lesson::query()->whereHas(
+                'subscriptionInstances',
+                fn ($q) => $q->whereIn(
+                    'subscription_instances.id',
+                    $subscriptionInstance->idsWithSameStudentInClub($targetStudentId)
+                )
+            )
+            : $subscriptionInstance->lessons();
+
+        $query = $query
             ->where('lessons.start_time', '>', $pivotDateTime)
             ->where('lessons.id', '!=', $referenceLesson->id)
             ->whereRaw(Sql::jourSemaine('lessons.start_time').' = ?', [$lessonDayOfWeekMySQL])

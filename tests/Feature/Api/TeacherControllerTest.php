@@ -981,5 +981,55 @@ class TeacherControllerTest extends TestCase
         $this->assertIsArray($data['lessons']);
         $this->assertEmpty($data['lessons']);
     }
-}
+    /**
+     * Un jour de fermeture du club, les cours restent en base (le club les garde sur sa grille) mais
+     * l'enseignant ne doit plus les voir ni les compter, comme sur GET /teacher/lessons et dans la paie.
+     */
+    #[Test]
+    public function dashboard_and_simple_dashboard_hide_lessons_on_club_closure_days(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-12 08:00:00')); // jeudi
 
+        $user = $this->actingAsTeacher();
+        $teacher = $user->teacher;
+        $club = Club::factory()->create();
+        $teacher->clubs()->attach($club->id, ['is_active' => true, 'joined_at' => now()]);
+        $courseType = CourseType::factory()->create();
+        $location = Location::factory()->create();
+        $student = Student::factory()->create();
+
+        $make = fn (string $at) => Lesson::factory()->create([
+            'club_id' => $club->id,
+            'teacher_id' => $teacher->id,
+            'student_id' => $student->id,
+            'course_type_id' => $courseType->id,
+            'location_id' => $location->id,
+            'start_time' => Carbon::parse($at),
+            'end_time' => Carbon::parse($at)->addMinutes(20),
+            'status' => 'confirmed',
+            'price' => 18.00,
+        ]);
+
+        $todayClosed = $make('2026-11-12 10:00:00');
+        $saturdayClosed = $make('2026-11-14 10:40:00');
+        $fridayOpen = $make('2026-11-13 10:40:00');
+        \App\Models\ClubClosureDay::create(['club_id' => $club->id, 'closed_on' => '2026-11-12']);
+        \App\Models\ClubClosureDay::create(['club_id' => $club->id, 'closed_on' => '2026-11-14']);
+
+        $response = $this->getJson('/api/teacher/dashboard');
+
+        $response->assertOk();
+        $ids = collect($response->json('data.upcoming_lessons'))->pluck('id')->all();
+        $this->assertContains($fridayOpen->id, $ids);
+        $this->assertNotContains($saturdayClosed->id, $ids);
+        $this->assertNotContains($todayClosed->id, $ids);
+        $this->assertSame(0, (int) $response->json('data.stats.today_lessons'));
+        $this->assertSame(1, (int) $response->json('data.stats.total_lessons'));
+
+        $simple = $this->getJson('/api/teacher/dashboard-simple');
+        $simple->assertOk();
+        $this->assertSame(0, (int) $simple->json('stats.today_lessons'));
+
+        Carbon::setTestNow();
+    }
+}

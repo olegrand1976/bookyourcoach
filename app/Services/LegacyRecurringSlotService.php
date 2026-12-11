@@ -748,16 +748,21 @@ class LegacyRecurringSlotService
 
         $clubId = (int) ($recurringSlot->subscriptionInstance?->subscription?->club_id ?? 0);
 
+        // Élève + horaire exact, quel que soit le moniteur : un cours de la série dont le moniteur a
+        // changé (cours seul modifié, ou série restée sur l'ancien moniteur) reste ce cours-là. Le
+        // chercher avec le moniteur de la série recréait un cours confirmé à côté d'un cours annulé
+        // par l'élève. Le cours du moniteur de la série passe en premier.
         $existingLessons = Lesson::where('student_id', $recurringSlot->student_id)
-            ->where('teacher_id', $recurringSlot->teacher_id)
             ->where('start_time', $startTime)
             // lessons.club_id est nullable : des cours anciens n'en portent pas.
             // Les exclure de cette recherche créerait un doublon sur le même créneau,
-            // alors que le triplet élève + enseignant + horaire exact les identifie déjà.
+            // alors que le couple élève + horaire exact les identifie déjà.
             ->when($clubId > 0, fn ($q) => $q->where(
                 fn ($w) => $w->where('club_id', $clubId)->orWhereNull('club_id')
             ))
-            ->get();
+            ->get()
+            ->sortBy(fn (Lesson $l) => (int) $l->teacher_id === (int) $recurringSlot->teacher_id ? 0 : 1)
+            ->values();
 
         $activeLesson = $existingLessons->first(fn (Lesson $l) => $l->status !== 'cancelled');
         if ($activeLesson) {
@@ -876,6 +881,26 @@ class LegacyRecurringSlotService
         }
 
         $recurringSlot->forceFill(['last_generated_at' => now()])->save();
+
+        // Trace : un cours créé depuis le planning doit apparaître dans l'historique (qui, quand, quelle série).
+        try {
+            app(LessonActionLogService::class)->log(
+                $lesson,
+                LessonActionLog::ACTION_CREATED,
+                $actor,
+                $actor ? 'club' : 'system',
+                meta: [
+                    'reason' => 'Créé depuis le planning (cours prévu de la série)',
+                    'recurring_slot_id' => (int) $recurringSlot->id,
+                    'source' => 'recurring_slot_materialize',
+                ],
+            );
+        } catch (\Throwable $e) {
+            Log::warning('LegacyRecurringSlotService: trace de création impossible', [
+                'lesson_id' => $lesson->id,
+                'message' => $e->getMessage(),
+            ]);
+        }
 
         return [
             'success' => true,

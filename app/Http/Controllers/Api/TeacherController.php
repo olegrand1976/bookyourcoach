@@ -53,8 +53,10 @@ class TeacherController extends Controller
             
             // Utiliser une seule requête avec des sous-requêtes pour toutes les statistiques
             // Cela réduit le nombre de round-trips vers la DB (de 7 requêtes à 1)
+            // Jours de fermeture du club : cours ni donnés ni payés, hors des chiffres de l'enseignant.
             $stats = \Illuminate\Support\Facades\DB::table('lessons')
                 ->where('teacher_id', $teacherId)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->selectRaw('
                     COUNT(CASE WHEN DATE(start_time) = ? AND status IN (\'confirmed\', \'completed\') THEN 1 END) as today_lessons,
                     COUNT(CASE WHEN status IN (\'confirmed\', \'completed\') THEN 1 END) as total_lessons,
@@ -83,6 +85,7 @@ class TeacherController extends Controller
             // Calculer les heures hebdomadaires séparément avec Carbon pour compatibilité SQLite/MySQL
             $weeklyHours = Lesson::where('teacher_id', $teacherId)
                 ->whereBetween('start_time', [$startOfWeek, $endOfWeek])
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->where('status', 'completed')
                 ->whereNotNull('end_time')
                 ->get()
@@ -158,6 +161,8 @@ class TeacherController extends Controller
                 ->where('teacher_id', $teacher->id)
                 ->whereBetween('start_time', [$dateFrom, $dateTo])
                 ->whereIn('status', ['confirmed', 'pending', 'completed', 'cancelled'])
+                // Comme GET /teacher/lessons : pas de cours un jour de fermeture du club.
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->orderBy('start_time', 'asc')
                 ->limit(100);
             
@@ -287,6 +292,7 @@ class TeacherController extends Controller
                     ->where('teacher_id', $teacher->id)
                     ->whereBetween('start_time', [$dateFrom, $dateTo])
                     ->whereIn('status', ['completed', 'cancelled'])
+                    ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                     ->orderBy('start_time', 'desc')
                     ->limit(20);
                 
@@ -507,17 +513,20 @@ class TeacherController extends Controller
 
             // Statistiques rapides
             $todayLessons = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereDate('start_time', $now->toDateString())
                 ->whereIn('status', ['confirmed', 'completed'])
                 ->count();
 
             $activeStudents = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereIn('status', ['confirmed', 'completed'])
                 ->whereNotNull('student_id')
                 ->distinct()
                 ->count('student_id');
 
             $weekEarnings = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereBetween('start_time', [$startOfWeek, $endOfWeek])
                 ->where('status', 'completed')
                 ->sum('price');
@@ -911,19 +920,23 @@ class TeacherController extends Controller
             }
 
             // Calculer les revenus
+            // Jours de fermeture du club exclus, comme dans la paie.
             $earnings = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereBetween('start_time', [$dateFrom, $dateTo])
                 ->where('status', 'completed')
                 ->sum('price');
 
             // Nombre de cours complétés
             $completedLessons = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereBetween('start_time', [$dateFrom, $dateTo])
                 ->where('status', 'completed')
                 ->count();
 
             // Heures travaillées
             $hoursWorked = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereBetween('start_time', [$dateFrom, $dateTo])
                 ->where('status', 'completed')
                 ->get()
@@ -933,6 +946,7 @@ class TeacherController extends Controller
 
             // Détails par cours
             $lessons = Lesson::where('teacher_id', $teacher->id)
+                ->tap(fn ($q) => app(ClubClosureDayService::class)->excludeClosedDaysFromQuery($q))
                 ->whereBetween('start_time', [$dateFrom, $dateTo])
                 ->where('status', 'completed')
                 ->with(['student.user', 'courseType', 'club'])

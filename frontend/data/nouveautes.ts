@@ -6,6 +6,24 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.2.1',
+    date: '2026-12-11',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Planning : « Réactiver le cours prévu » réactive bien le cours annulé par l’élève, même si son moniteur a changé entre-temps. Il ne crée plus de second cours à côté, et chaque cours créé depuis le planning apparaît dans l’historique.',
+      },
+      {
+        profil: 'club',
+        texte: 'Modifier un cours pour « tous les cours futurs » (moniteur ou horaire) s’applique aussi aux cours déjà prévus sur l’abonnement suivant de l’élève et à sa série.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Tableau de bord : les cours tombant un jour de congé du club n’apparaissent plus dans vos prochains cours, et ne comptent plus dans vos statistiques ni dans vos revenus.',
+      },
+    ],
+  },
+  {
     version: '2.2.0',
     date: '2026-12-10',
     changements: [

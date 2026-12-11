@@ -639,6 +639,88 @@ class LessonFutureLessonsUpdateTest extends TestCase
     }
 
     /**
+     * Incident du 11/12/2026 : la série avait basculé sur le carnet suivant de l'élève. « Tous les cours
+     * futurs » ne changeait le moniteur que sur le carnet du cours modifié : la série et les cours du
+     * carnet suivant gardaient l'ancien moniteur.
+     *
+     * @test
+     */
+    public function it_syncs_teacher_on_series_and_lessons_of_the_next_subscription_on_all_future_change(): void
+    {
+        $baseDate = Carbon::parse('2025-12-01 10:00:00');
+        $newTeacher = Teacher::factory()->create(['club_id' => $this->club->id]);
+
+        $lesson1 = $this->createLessonForSubscription($baseDate);
+        $lesson2 = $this->createLessonForSubscription($baseDate->copy()->addWeek());
+
+        $nextTemplate = SubscriptionTemplate::create([
+            'club_id' => $this->club->id,
+            'model_number' => 'TEST-NEXT',
+            'total_lessons' => 20,
+            'validity_months' => 12,
+            'price' => 200.00,
+            'is_active' => true,
+        ]);
+        $nextTemplate->courseTypes()->attach($this->courseType->id);
+        $nextInstance = SubscriptionInstance::create([
+            'subscription_id' => Subscription::create([
+                'club_id' => $this->club->id,
+                'subscription_template_id' => $nextTemplate->id,
+                'subscription_number' => 'SUB-TEST-NEXT-'.uniqid(),
+            ])->id,
+            'status' => 'active',
+            'lessons_used' => 0,
+            'started_at' => $baseDate->copy()->addWeeks(2)->startOfDay(),
+            'expires_at' => $baseDate->copy()->addMonths(6),
+        ]);
+        $nextInstance->students()->attach($this->student->id);
+
+        $lesson3 = $this->createLessonForSubscription($baseDate->copy()->addWeeks(2));
+        $lesson4 = $this->createLessonForSubscription($baseDate->copy()->addWeeks(3));
+        foreach ([$lesson3, $lesson4] as $l) {
+            $l->subscriptionInstances()->sync([$nextInstance->id]);
+        }
+
+        $seriesFields = [
+            'teacher_id' => $this->teacher->id,
+            'student_id' => $this->student->id,
+            'day_of_week' => $baseDate->dayOfWeek,
+            'start_time' => '10:00:00',
+            'end_time' => '11:00:00',
+            'recurring_interval' => 1,
+            'status' => 'active',
+        ];
+        // La série a basculé sur le carnet suivant
+        $slot = SubscriptionRecurringSlot::create($seriesFields + [
+            'subscription_instance_id' => $nextInstance->id,
+            'start_date' => $baseDate->copy()->subMonths(6)->startOfDay(),
+            'end_date' => $baseDate->copy()->addMonths(6),
+        ]);
+        // Ancienne série terminée avant le cours modifié : n'est plus « la » série du créneau
+        $endedSlot = SubscriptionRecurringSlot::create($seriesFields + [
+            'subscription_instance_id' => $nextInstance->id,
+            'start_date' => $baseDate->copy()->subMonths(9)->startOfDay(),
+            'end_date' => $baseDate->copy()->subMonths(3),
+        ]);
+
+        $response = $this->putJson("/api/lessons/{$lesson1->id}", [
+            'start_time' => $baseDate->format('Y-m-d H:i:s'),
+            'teacher_id' => $newTeacher->id,
+            'update_scope' => 'all_future',
+        ]);
+
+        $response->assertStatus(200);
+
+        foreach ([$lesson1, $lesson2, $lesson3, $lesson4] as $l) {
+            $this->assertEquals($newTeacher->id, $l->fresh()->teacher_id, "cours #{$l->id}");
+        }
+        $this->assertEquals($newTeacher->id, $slot->fresh()->teacher_id);
+        $this->assertEquals($this->teacher->id, $endedSlot->fresh()->teacher_id);
+        // Les cours restent sur leur carnet
+        $this->assertTrue($nextInstance->lessons()->where('lessons.id', $lesson4->id)->exists());
+    }
+
+    /**
      * Helper pour créer un cours lié à l'abonnement
      */
     protected function createLessonForSubscription(Carbon $startTime, string $status = 'confirmed'): Lesson

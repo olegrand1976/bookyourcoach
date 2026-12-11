@@ -4,6 +4,25 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.2.1] — 2026-12-11
+
+### Corrigé
+- **« Réactiver le cours prévu » créait un doublon** (#66) : le cours existant était cherché avec le moniteur de la
+  série (`LegacyRecurringSlotService::materializeLessonForSingleDate`). Quand le moniteur du cours avait changé, le
+  cours annulé par l'élève n'était pas retrouvé et un second cours, confirmé, était créé (sans trace). Recherche par
+  élève + horaire exact, quel que soit le moniteur (celui de la série d'abord) ; un cours actif d'un autre moniteur est
+  renvoyé comme « déjà présent ». La création depuis le planning est désormais journalisée (`created`, série, auteur).
+- **« Tous les cours futurs » ne suivait pas la série sur le carnet suivant** (#66) :
+  `SubscriptionRecurringSlotRelocationService::findActiveSlotsForSchedule` et
+  `LessonDeletionService::queryFutureLessonsForSameSlot` (action `update`) se limitaient à l'abonnement du cours
+  modifié. Après bascule de la série sur le carnet suivant, la série et ses cours gardaient l'ancien moniteur ou
+  l'ancien horaire. Recherche étendue aux abonnements de l'élève dans le club (`SubscriptionInstance::idsWithSameStudentInClub`) ;
+  les séries terminées avant la date du cours sont ignorées. Suppression et annulation gardent leur périmètre.
+- **Tableau de bord enseignant : cours des jours de congé du club encore affichés** (#66) : `GET /teacher/dashboard`
+  (prochains cours, cours récents, statistiques, heures), `GET /teacher/dashboard-simple` et `GET /teacher/earnings`
+  ne filtraient pas `ClubClosureDay`, contrairement à `GET /teacher/lessons` et à la paie. Exclusion par
+  `ClubClosureDayService::excludeClosedDaysFromQuery`. Côté élève, déjà conforme (exclus ou marqués « Fermeture club »).
+
 ## [2.2.0] — 2026-12-10
 
 ### Ajouté
