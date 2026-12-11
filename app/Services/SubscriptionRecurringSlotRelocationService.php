@@ -48,8 +48,18 @@ class SubscriptionRecurringSlotRelocationService
         Carbon $slotStart,
         Carbon $slotEnd,
     ): Collection {
+        // La série a pu basculer sur un autre carnet de l'élève : la chercher aussi là, si elle
+        // court encore à la date du cours (une série terminée n'est pas « la » série du créneau).
+        $instanceIds = $subscriptionInstance->idsWithSameStudentInClub($studentId);
+
         return SubscriptionRecurringSlot::query()
-            ->where('subscription_instance_id', $subscriptionInstance->id)
+            ->where(function ($q) use ($subscriptionInstance, $instanceIds, $slotStart) {
+                $q->where('subscription_instance_id', $subscriptionInstance->id)
+                    ->orWhere(function ($w) use ($instanceIds, $slotStart) {
+                        $w->whereIn('subscription_instance_id', $instanceIds)
+                            ->whereDate('end_date', '>=', $slotStart->toDateString());
+                    });
+            })
             ->where('student_id', $studentId)
             ->where('teacher_id', $teacherId)
             ->where('day_of_week', $slotStart->dayOfWeek)

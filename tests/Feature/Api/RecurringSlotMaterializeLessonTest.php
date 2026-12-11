@@ -6,6 +6,7 @@ use App\Models\Club;
 use App\Models\ClubClosureDay;
 use App\Models\CourseType;
 use App\Models\Lesson;
+use App\Models\LessonActionLog;
 use App\Models\Location;
 use App\Models\Student;
 use App\Models\Subscription;
@@ -424,6 +425,77 @@ class RecurringSlotMaterializeLessonTest extends TestCase
      *
      * @return array{club: Club, teacher: Teacher, student: Student, courseType: CourseType, location: Location}
      */
+    /**
+     * Incident du 11/12/2026 : le moniteur du cours a changé mais pas celui de la série. « Réactiver le
+     * cours prévu » ne retrouvait pas le cours annulé par l'élève et en créait un second, confirmé.
+     */
+    public function test_materialize_reactivates_cancelled_lesson_even_when_its_teacher_differs_from_series(): void
+    {
+        $ctx = $this->makeSeriesContext();
+        $instance = $this->makeInstance($ctx, 'SUB-TCH', '2026-01-01', '2027-01-01');
+        $slot = $this->makeSlot($ctx, $instance);
+        $otherTeacher = Teacher::factory()->create();
+        $otherTeacher->clubs()->attach($ctx['club']->id, ['is_active' => true, 'joined_at' => now()]);
+
+        $cancelled = $this->makeLesson($ctx, '2026-01-12');
+        $cancelled->update([
+            'teacher_id' => $otherTeacher->id,
+            'status' => 'cancelled',
+            'cancelled_by_role' => 'student',
+        ]);
+
+        $response = $this->postJson("/api/club/recurring-slots/{$slot->id}/materialize-lesson", [
+            'date' => '2026-01-12',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.reactivated', true)
+            ->assertJsonPath('data.lesson.id', $cancelled->id);
+        $this->assertSame(1, Lesson::where('student_id', $ctx['student']->id)->whereDate('start_time', '2026-01-12')->count());
+        $this->assertSame($otherTeacher->id, (int) $cancelled->fresh()->teacher_id);
+    }
+
+    public function test_materialize_does_not_duplicate_an_active_lesson_held_by_another_teacher(): void
+    {
+        $ctx = $this->makeSeriesContext();
+        $instance = $this->makeInstance($ctx, 'SUB-ACT', '2026-01-01', '2027-01-01');
+        $slot = $this->makeSlot($ctx, $instance);
+        $otherTeacher = Teacher::factory()->create();
+        $otherTeacher->clubs()->attach($ctx['club']->id, ['is_active' => true, 'joined_at' => now()]);
+
+        $active = $this->makeLesson($ctx, '2026-01-12');
+        $active->update(['teacher_id' => $otherTeacher->id]);
+
+        $response = $this->postJson("/api/club/recurring-slots/{$slot->id}/materialize-lesson", [
+            'date' => '2026-01-12',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.already_existed', true)
+            ->assertJsonPath('data.lesson.id', $active->id);
+        $this->assertSame(1, Lesson::where('student_id', $ctx['student']->id)->whereDate('start_time', '2026-01-12')->count());
+    }
+
+    public function test_materialize_records_the_created_lesson_in_its_history(): void
+    {
+        $ctx = $this->makeSeriesContext();
+        $instance = $this->makeInstance($ctx, 'SUB-LOG', '2026-01-01', '2027-01-01');
+        $slot = $this->makeSlot($ctx, $instance);
+
+        $response = $this->postJson("/api/club/recurring-slots/{$slot->id}/materialize-lesson", [
+            'date' => '2026-01-12',
+        ]);
+
+        $response->assertOk()->assertJsonPath('data.already_existed', false);
+        $log = LessonActionLog::where('lesson_id', $response->json('data.lesson.id'))
+            ->where('action', LessonActionLog::ACTION_CREATED)
+            ->first();
+        $this->assertNotNull($log);
+        $this->assertSame((int) auth()->id(), (int) $log->performed_by_user_id);
+        $this->assertSame('club', $log->performed_by_role);
+        $this->assertSame((int) $slot->id, (int) ($log->meta['recurring_slot_id'] ?? 0));
+    }
+
     private function makeSeriesContext(): array
     {
         $user = $this->actingAsClub();

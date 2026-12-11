@@ -92,6 +92,33 @@ class SubscriptionInstance extends Model
     }
 
     /**
+     * Cet abonnement et les autres abonnements de l'élève dans le même club.
+     *
+     * Une série bascule sur le carnet suivant (rollover) : ses cours futurs et la série elle-même
+     * peuvent donc porter un autre abonnement que le cours modifié. « Tous les cours futurs » doit
+     * les retrouver tous.
+     *
+     * @return list<int>
+     */
+    public function idsWithSameStudentInClub(int $studentId): array
+    {
+        $ids = [(int) $this->id];
+        $clubId = (int) ($this->subscription?->club_id ?? 0);
+        if ($clubId <= 0) {
+            return $ids;
+        }
+
+        $others = static::query()
+            ->whereHas('subscription', fn ($q) => $q->where('club_id', $clubId))
+            ->whereHas('students', fn ($q) => $q->where('students.id', $studentId))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique([...$ids, ...$others]));
+    }
+
+    /**
      * Les cours consommés dans le cadre de cet abonnement
      */
     public function lessons()
