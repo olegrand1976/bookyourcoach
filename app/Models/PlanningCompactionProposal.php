@@ -84,7 +84,13 @@ class PlanningCompactionProposal extends Model
         return round((float) $this->proposed_lessons_pay_amount + (float) $this->proposed_gap_amount, 2);
     }
 
-    /** Économie sur le coût des moniteurs si tous les changements en attente sont validés (= marge en plus). */
+    /** Minutes d'attente payée en moins si tous les changements en attente sont validés (critère de la proposition). */
+    public function savingMinutes(): int
+    {
+        return max(0, (int) $this->current_gap_minutes - (int) $this->proposed_gap_minutes);
+    }
+
+    /** Effet sur le coût des moniteurs si tous les changements sont validés (positif = moins cher), pour information. */
     public function savingAmount(): float
     {
         return round($this->currentCost() - $this->proposedCost(), 2);

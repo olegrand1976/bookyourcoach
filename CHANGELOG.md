@@ -4,6 +4,14 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.3.1] — 2026-12-12
+
+### Modifié
+- **Proposition de planning** : le choix ne regarde plus le tarif des moniteurs (précision du 12/12). Objectif = le moins
+  de minutes d'attente payée, puis le moins de changements ; plus de filtre « coût total », plus de
+  `PLANNING_COMPACTION_OBJECTIVE`. Montants (chiffre d'affaires inchangé, coût des moniteurs, marge) affichés pour
+  information ; mail, page et bandeau mettent en avant les minutes d'attente en moins (`saving_minutes`).
+
 ## [2.3.0] — 2026-12-12
 
 ### Ajouté

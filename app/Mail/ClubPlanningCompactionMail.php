@@ -9,7 +9,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Proposition de planning : changements de moniteur à heure égale qui réduisent le coût des moniteurs.
+ * Proposition de planning : changements de moniteur à heure égale qui réduisent l'attente payée entre les cours.
  * Envoyé la première fois (la veille à partir de 18:00), puis à chaque changement de la proposition jusqu'au premier
  * cours du jour. Rien n'est modifié tant qu'un responsable n'a pas validé un changement sur la page de la proposition.
  */
@@ -24,7 +24,7 @@ class ClubPlanningCompactionMail extends Mailable
     public const KIND_WITHDRAWN = 'withdrawn';
 
     /**
-     * @param  list<array{id: int, saving: float, rows: list<array<string, mixed>>}>  $groups
+     * @param  list<array{id: int, minutes: int, saving: float, rows: list<array<string, mixed>>}>  $groups
      * @param  list<array<string, mixed>>  $teachers  PlanningCompactionService::describeTeachers()
      */
     public function __construct(
@@ -45,17 +45,22 @@ class ClubPlanningCompactionMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $saving = number_format($this->currentCost - $this->proposedCost, 2, ',', ' ');
+        $minutes = self::duration(max(0, $this->currentWaitMinutes - $this->proposedWaitMinutes));
         $subject = match ($this->kind) {
             self::KIND_WITHDRAWN => sprintf('[BookYourCoach] Planning du %s : plus de changement proposé — %s',
                 $this->targetDateLabel, $this->clubName),
-            self::KIND_UPDATE => sprintf('[BookYourCoach] Mise à jour — planning du %s : %s € d’économie possible — %s',
-                $this->targetDateLabel, $saving, $this->clubName),
-            default => sprintf('[BookYourCoach] Planning du %s : %s € d’économie possible sur les moniteurs — %s',
-                $this->targetDateLabel, $saving, $this->clubName),
+            self::KIND_UPDATE => sprintf('[BookYourCoach] Mise à jour — planning du %s : %s d’attente payée en moins — %s',
+                $this->targetDateLabel, $minutes, $this->clubName),
+            default => sprintf('[BookYourCoach] Planning du %s : %s d’attente payée en moins — %s',
+                $this->targetDateLabel, $minutes, $this->clubName),
         };
 
         return new Envelope(subject: $subject);
+    }
+
+    public static function duration(int $minutes): string
+    {
+        return $minutes >= 60 ? intdiv($minutes, 60).' h '.str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT) : $minutes.' min';
     }
 
     public function content(): Content

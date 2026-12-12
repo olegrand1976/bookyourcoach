@@ -83,16 +83,14 @@ Le seul levier est donc de confier des cours à un autre moniteur, à heure éga
 `clubs.planning_compaction_max_changes` est > 0 (3 par défaut) :
 - seulement les moniteurs déjà présents ce jour-là, et seulement sur un type de cours qu'ils donnent déjà ce jour-là ;
 - jamais deux cours en même temps pour un moniteur ; au plus N cours changent de moniteur ;
-- objectif (`PLANNING_COMPACTION_OBJECTIVE`) : `wait` (défaut) = le moins d'attente payée, puis le moins de changements,
-  puis le coût des cours le plus bas ; `total` = le coût total des moniteurs le plus bas ;
-- **coût réel** : un cours confié à un autre moniteur est payé à son tarif. Un changement qui ne fait pas baisser le coût
-  total (attente + cours) n'est jamais proposé ;
+- objectif : le moins de **minutes** d'attente payée, puis le moins de changements. **Le tarif des moniteurs n'entre pas
+  dans le choix** (précision du 12/12 : « on ne regarde pas au tarif ») ;
 - les cours refusés par le club, en attente ou déjà commencés gardent leur moniteur ;
 - rien un jour de congé ; journée trop grande (plus de 8 moniteurs ou 150 cours) : aucune proposition.
 
-**Impact financier** (mail, page, bandeau) : le chiffre d'affaires des cours (prix payé par les élèves) ne change pas ;
-seul le coût des moniteurs change (cours + attente), donc la marge du club du même montant. Chaque changement porte son
-économie s'il est validé seul.
+**Impact financier, pour information** (mail, page) : le chiffre d'affaires des cours (prix payé par les élèves) ne
+change pas ; le coût des moniteurs (cours au tarif de chacun + attente, comme la paie) et donc la marge sont affichés avant
+/ après. Chaque changement porte ses minutes d'attente en moins et son effet sur le coût s'il est validé seul.
 
 **Validation un par un** : page `/club/proposition-planning?date=AAAA-MM-JJ` (lien de l'e-mail, bandeau du planning).
 Chaque changement se valide ou se refuse séparément ; un « échange lié » (un moniteur reprend un cours au moment où il en

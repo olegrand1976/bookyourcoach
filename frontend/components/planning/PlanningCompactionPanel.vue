@@ -5,7 +5,7 @@
     data-testid="planning-compaction-panel"
   >
     <p class="m-0">
-      <span class="font-semibold">Proposition pour ce jour : {{ euros(proposal.saving_amount) }} de coût moniteurs en moins</span>
+      <span class="font-semibold">Proposition pour ce jour : {{ minutes(proposal.saving_minutes) }} d’attente payée en moins</span>
       — {{ changesCount }} cours change{{ changesCount > 1 ? 'nt' : '' }} de moniteur, aucun horaire ne bouge, chiffre d’affaires inchangé.
     </p>
     <NuxtLink
@@ -25,13 +25,13 @@ import { computed, ref, watch } from 'vue'
  * Bandeau du planning : signale la proposition de planning du jour affiché et mène à sa page de validation
  * (/club/proposition-planning), où chaque changement se valide ou se refuse à part.
  */
-interface Proposal { saving_amount: number, groups: { changes: unknown[] }[] }
+interface Proposal { saving_minutes: number, groups: { changes: unknown[] }[] }
 
 const props = defineProps<{ date: string }>()
 
 const proposal = ref<Proposal | null>(null)
 const changesCount = computed(() => (proposal.value?.groups ?? []).reduce((n, g) => n + g.changes.length, 0))
-const euros = (v: number) => new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' }).format(v ?? 0)
+const minutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`)
 
 async function load() {
   proposal.value = null

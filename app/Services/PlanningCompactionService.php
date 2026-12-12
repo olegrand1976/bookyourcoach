@@ -23,14 +23,14 @@ use RuntimeException;
 /**
  * Proposition de planning (Q593, Q594 du 12/12/2026, validation un par un et impact financier demandés le 12/12).
  *
- * Objectif : réduire ce que le club paie à ses moniteurs pour la journée, sans changer aucun horaire d'élève. Coût
- * calculé comme la paie (CommissionCalculationService) : chaque cours au tarif horaire du moniteur qui le donne, plus
- * l'attente entre deux cours d'un même moniteur le même jour, au même tarif, arrondie au centime par attente.
- * Le chiffre d'affaires des cours (prix payé par les élèves) ne change pas : seul le coût des moniteurs bouge.
+ * Objectif (précisé le 12/12) : réduire les minutes d'attente payées entre deux cours d'un même moniteur le même jour,
+ * sans changer aucun horaire d'élève. Le tarif des moniteurs n'entre PAS dans le choix : on compte des minutes, puis
+ * le moins de changements possible. L'impact en euros (chiffre d'affaires inchangé, coût des moniteurs calculé comme la
+ * paie de CommissionCalculationService) est seulement affiché, pour information.
  *
  * Contraintes : seuls les moniteurs déjà présents ce jour-là, chacun sur un type de cours qu'il donne déjà ce jour-là ;
- * jamais deux cours en même temps pour un moniteur ; au plus N cours changent de moniteur (plafond du club) ; à coût
- * égal, l'élève garde son moniteur ; un cours refusé par le club, en attente ou déjà commencé ne bouge pas.
+ * jamais deux cours en même temps pour un moniteur ; au plus N cours changent de moniteur (plafond du club) ; à attente
+ * égale, l'élève garde son moniteur ; un cours refusé par le club, en attente ou déjà commencé ne bouge pas.
  *
  * Calcul exact (programmation dynamique sur les heures de début, état = fin du dernier cours de chaque moniteur),
  * déterministe, sans IA ni service externe. Rien n'est modifié sans le clic d'un responsable du club, changement par
@@ -52,15 +52,9 @@ class PlanningCompactionService
 
     public const REASON = 'Optimisation du planning (proposition)';
 
-    /** Objectif « attente » (défaut, demande du 12/12) : moins d'attente payée ; « total » : coût total des moniteurs. */
-    public const OBJECTIVE_WAIT = 'wait';
-
-    public const OBJECTIVE_TOTAL = 'total';
-
     /** @var array<string, array{0:int, 1:?array}> */
     private array $memo = [];
 
-    private bool $totalObjective = false;
 
     private int $expansions = 0;
 
@@ -118,9 +112,10 @@ class PlanningCompactionService
         }
         unset($i);
 
-        $rates = $this->ratesFor($club, $items);
+        // Tarifs : seulement pour afficher l'impact en euros, jamais pour choisir.
+        $rates = $this->ratesFor($club, $items) ?? [];
         $original = array_map(fn ($i) => $i['teacher_id'], $items);
-        $current = $this->cost($items, $original, $rates ?? []);
+        $current = $this->cost($items, $original, $rates);
         $revenue = round(array_sum(array_map(fn ($i) => $i['status'] === self::MOVABLE_STATUS ? $i['price'] : 0, $items)), 2);
         $result = [
             'status' => PlanningCompactionProposal::STATUS_NO_GAIN,
@@ -134,7 +129,7 @@ class PlanningCompactionService
 
         $teacherIds = array_values(array_unique($original));
         sort($teacherIds);
-        if ($maxChanges <= 0 || count($teacherIds) < 2 || $rates === null) {
+        if ($maxChanges <= 0 || count($teacherIds) < 2) {
             return $result;
         }
         if (count($teacherIds) > self::MAX_TEACHERS || count($items) > self::MAX_LESSONS) {
@@ -144,7 +139,7 @@ class PlanningCompactionService
         }
 
         try {
-            $assignment = $this->solve($items, $teacherIds, $rates, $maxChanges);
+            $assignment = $this->solve($items, $teacherIds, $maxChanges);
         } catch (RuntimeException) {
             Log::info('Proposition de planning : journée trop grande, calcul abandonné', ['club_id' => $club->id, 'date' => $ymd]);
             $result['status'] = PlanningCompactionProposal::STATUS_TOO_COMPLEX;
@@ -155,7 +150,7 @@ class PlanningCompactionService
             return $result;
         }
         $proposed = $this->cost($items, $assignment, $rates);
-        if ($proposed['total_cents'] >= $current['total_cents']) {
+        if ($proposed['wait_minutes'] >= $current['wait_minutes']) {
             return $result;
         }
 
@@ -172,21 +167,6 @@ class PlanningCompactionService
             }
         }
         $changes = $this->groupWithImpact($items, $original, $changes, $rates, $current);
-        // Jamais un changement qui ne fait pas baisser le coût total (cours confié à un moniteur plus cher que
-        // l'attente économisée) : il est retiré, et le reste de la proposition ne dépend pas de lui.
-        $kept = array_values(array_filter($changes, fn (array $c) => $c['group_saving_cents'] > 0));
-        if (count($kept) !== count($changes)) {
-            $assignment = $original;
-            $byLesson = array_column($kept, 'to_teacher_id', 'lesson_id');
-            foreach ($items as $k => $item) {
-                $assignment[$k] = $byLesson[$item['id']] ?? $item['teacher_id'];
-            }
-            $proposed = $this->cost($items, $assignment, $rates);
-            if ($kept === [] || $proposed['total_cents'] >= $current['total_cents']) {
-                return $result;
-            }
-            $changes = $kept;
-        }
 
         $result['status'] = PlanningCompactionProposal::STATUS_PROPOSED;
         $result['proposed'] = $proposed;
@@ -492,7 +472,7 @@ class PlanningCompactionService
 
     /**
      * Groupes de changements indissociables (un moniteur reprend un cours au moment où il en cède un autre) et impact de
-     * chaque groupe appliqué seul. Un groupe qui ne rapporte rien seul est fusionné avec ceux des mêmes moniteurs.
+     * chaque groupe appliqué seul. Un groupe qui ne réduit pas l'attente seul est fusionné avec ceux des mêmes moniteurs.
      *
      * @param  array<int, array<string, mixed>>  $changes  indexés comme $items
      * @return list<array<string, mixed>>
@@ -524,7 +504,7 @@ class PlanningCompactionService
                 }
                 $after = $this->cost($items, $assign, $rates);
                 $impacts[$root] = [$after, $members];
-                if ($after['total_cents'] >= $current['total_cents'] && count($groups) > 1) {
+                if ($after['wait_minutes'] >= $current['wait_minutes'] && count($groups) > 1) {
                     $teachers = [];
                     foreach ($members as $k) {
                         $teachers[$changes[$k]['from_teacher_id']] = true;
@@ -655,7 +635,7 @@ class PlanningCompactionService
      *
      * @return array<int, int>|null
      */
-    private function solve(array $items, array $teacherIds, array $rates, int $maxChanges): ?array
+    private function solve(array $items, array $teacherIds, int $maxChanges): ?array
     {
         $tIndex = array_flip($teacherIds);
         $typesByTeacher = [];
@@ -695,8 +675,6 @@ class PlanningCompactionService
                 $cls[] = [
                     'keys' => $lessonKeys,
                     'end' => $first['end'],
-                    'minutes' => intdiv($first['end'] - $first['start'], 60),
-                    'paid' => $first['status'] === self::MOVABLE_STATUS,
                     'eligible' => $eligible,
                     'orig' => $origCount,
                 ];
@@ -704,12 +682,10 @@ class PlanningCompactionService
             $plan[] = ['start' => $start, 'classes' => $cls];
         }
 
-        $rateByIndex = array_map(fn ($tid) => (float) $rates[$tid], $teacherIds);
         $this->memo = [];
         $this->expansions = 0;
-        $this->totalObjective = config('bookyourcoach.planning_compaction.objective', self::OBJECTIVE_WAIT) === self::OBJECTIVE_TOTAL;
         $initial = array_fill(0, count($teacherIds), -1);
-        [$best] = $this->best(0, $initial, 0, $plan, $rateByIndex, $maxChanges);
+        [$best] = $this->best(0, $initial, 0, $plan, $maxChanges);
         if ($best >= PHP_INT_MAX) {
             return null;
         }
@@ -750,9 +726,9 @@ class PlanningCompactionService
     }
 
     /**
-     * @return array{0:int, 1:?array} [objectif (voir score()), choix par classe]
+     * @return array{0:int, 1:?array} [objectif (minutes d'attente × 1000 + changements), choix par classe]
      */
-    private function best(int $g, array $lastEnd, int $changes, array $plan, array $rates, int $maxChanges): array
+    private function best(int $g, array $lastEnd, int $changes, array $plan, int $maxChanges): array
     {
         if ($g === count($plan)) {
             return [0, null];
@@ -768,16 +744,16 @@ class PlanningCompactionService
         $start = $plan[$g]['start'];
         $bestValue = PHP_INT_MAX;
         $bestChoice = null;
-        $this->enumerateClasses($plan[$g]['classes'], 0, [], [], $start, $lastEnd, $rates,
-            function (array $choice, int $waitCents, int $lessonCents, int $deltaChanges, array $newLastEnd) use (&$bestValue, &$bestChoice, $g, $changes, $plan, $rates, $maxChanges) {
+        $this->enumerateClasses($plan[$g]['classes'], 0, [], [], $start, $lastEnd,
+            function (array $choice, int $waitMinutes, int $deltaChanges, array $newLastEnd) use (&$bestValue, &$bestChoice, $g, $changes, $plan, $maxChanges) {
                 if ($changes + $deltaChanges > $maxChanges) {
                     return;
                 }
-                [$sub] = $this->best($g + 1, $newLastEnd, $changes + $deltaChanges, $plan, $rates, $maxChanges);
+                [$sub] = $this->best($g + 1, $newLastEnd, $changes + $deltaChanges, $plan, $maxChanges);
                 if ($sub >= PHP_INT_MAX) {
                     return;
                 }
-                $value = $this->score($waitCents, $lessonCents, $deltaChanges) + $sub;
+                $value = $waitMinutes * 1000 + $deltaChanges + $sub;
                 if ($value < $bestValue) {
                     $bestValue = $value;
                     $bestChoice = $choice;
@@ -787,21 +763,10 @@ class PlanningCompactionService
         return $this->memo[$key] = [$bestValue, $bestChoice];
     }
 
-    /**
-     * Objectif additif d'un choix. « attente » : d'abord l'attente payée, puis le moins de changements, puis le coût des
-     * cours ; « total » : d'abord le coût total (attente + cours), puis le moins de changements.
-     */
-    private function score(int $waitCents, int $lessonCents, int $changes): int
-    {
-        return $this->totalObjective
-            ? ($waitCents + $lessonCents) * 1000 + $changes
-            : $waitCents * 1_000_000_000 + $changes * 1_000_000 + $lessonCents;
-    }
-
-    private function enumerateClasses(array $classes, int $c, array $used, array $choice, int $start, array $lastEnd, array $rates, callable $emit, int $waitCents = 0, int $lessonCents = 0, int $deltaChanges = 0): void
+    private function enumerateClasses(array $classes, int $c, array $used, array $choice, int $start, array $lastEnd, callable $emit, int $waitMinutes = 0, int $deltaChanges = 0): void
     {
         if ($c === count($classes)) {
-            $emit($choice, $waitCents, $lessonCents, $deltaChanges, $lastEnd);
+            $emit($choice, $waitMinutes, $deltaChanges, $lastEnd);
 
             return;
         }
@@ -810,16 +775,12 @@ class PlanningCompactionService
         $need = count($class['keys']);
         foreach ($this->combinations($free, $need) as $combo) {
             $addWait = 0;
-            $addLessons = 0;
             $kept = 0;
             $newLastEnd = $lastEnd;
             $newUsed = $used;
             foreach ($combo as $ti) {
                 if ($lastEnd[$ti] >= 0 && $lastEnd[$ti] < $start) {
-                    $addWait += $this->payCents(intdiv($start - $lastEnd[$ti], 60), $rates[$ti]);
-                }
-                if ($class['paid']) {
-                    $addLessons += $this->payCents($class['minutes'], $rates[$ti]);
+                    $addWait += intdiv($start - $lastEnd[$ti], 60);
                 }
                 $kept += min(1, $class['orig'][$ti] ?? 0);
                 $newLastEnd[$ti] = $class['end'];
@@ -827,8 +788,8 @@ class PlanningCompactionService
             }
             $newChoice = $choice;
             $newChoice[$c] = $combo;
-            $this->enumerateClasses($classes, $c + 1, $newUsed, $newChoice, $start, $newLastEnd, $rates, $emit,
-                $waitCents + $addWait, $lessonCents + $addLessons, $deltaChanges + ($need - $kept));
+            $this->enumerateClasses($classes, $c + 1, $newUsed, $newChoice, $start, $newLastEnd, $emit,
+                $waitMinutes + $addWait, $deltaChanges + ($need - $kept));
         }
     }
 

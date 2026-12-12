@@ -6,7 +6,7 @@
       <div>
         <h1 class="text-2xl font-bold text-gray-900">Proposition de planning</h1>
         <p class="text-sm text-gray-600 mt-1">
-          Des cours confiés à un autre moniteur déjà présent, aux mêmes heures, pour payer moins d’attente entre deux cours.
+          Des cours confiés à un autre moniteur déjà présent, aux mêmes heures, pour réduire l’attente payée entre deux cours.
           Rien ne change sans votre validation.
         </p>
       </div>

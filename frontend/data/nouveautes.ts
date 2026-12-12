@@ -6,6 +6,16 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.3.1',
+    date: '2026-12-12',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Proposition de planning : elle ne tient plus compte du tarif des moniteurs, seulement des minutes d’attente payée entre les cours. L’e-mail et la page indiquent d’abord le temps d’attente en moins ; les montants (chiffre d’affaires inchangé, coût des moniteurs) restent affichés pour information.',
+      },
+    ],
+  },
+  {
     version: '2.3.0',
     date: '2026-12-12',
     changements: [
