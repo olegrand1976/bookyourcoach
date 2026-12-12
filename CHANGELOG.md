@@ -4,6 +4,21 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.4.0] — 2026-12-13
+
+### Ajouté
+- **Proposition de planning — récapitulatif du soir** (demande du 12/12) : chaque soir dès 18:00, un e-mail aux
+  responsables pour le lendemain, même sans changement à proposer (nouveau type `ClubPlanningCompactionMail::KIND_NONE`,
+  « aucun changement à proposer », nombre de cours, attente et coût actuels ; cas « journée trop grande » signalé).
+  Une fois par jour (`planning_compaction_proposals.recap_sent_at`).
+
+### Modifié
+- **Contrôle seulement si le planning a changé** : `PlanningCompactionService::planningFingerprint()` (cours, moniteurs,
+  horaires, statuts, plafond, refus ; une requête) comparé à `checked_planning_fingerprint` ; identique → ni calcul ni
+  e-mail ; différent → recalcul, e-mail seulement si la proposition change. Envoi en échec → empreinte effacée,
+  nouvel essai au passage suivant. `refreshSeenByClub()` met l'empreinte à jour.
+- Migration `2026_12_13_090000_add_recap_to_planning_compaction_proposals`.
+
 ## [2.3.1] — 2026-12-12
 
 ### Modifié

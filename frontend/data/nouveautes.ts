@@ -6,6 +6,16 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.4.0',
+    date: '2026-12-13',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Proposition de planning : vous recevez maintenant un récapitulatif chaque soir dès 18 h pour les cours du lendemain, même quand aucun changement n’est possible (l’e-mail l’indique, avec le temps d’attente actuel). Ensuite, un nouvel e-mail n’arrive que si une modification du planning change la proposition.',
+      },
+    ],
+  },
+  {
     version: '2.3.1',
     date: '2026-12-12',
     changements: [

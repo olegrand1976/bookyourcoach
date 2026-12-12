@@ -36,12 +36,29 @@
     @endphp
 
     <div class="header">
-        <p>{{ $kind === 'first' ? 'Proposition de planning' : 'Proposition de planning — mise à jour' }}</p>
+        <p>{{ match ($kind) { 'first' => 'Proposition de planning', 'none' => 'Récapitulatif du planning', default => 'Proposition de planning — mise à jour' } }}</p>
         <h1>{{ $clubName }}</h1>
         <p style="margin-top:10px;font-size:15px;">Cours du {{ $targetDateLabel }}</p>
     </div>
 
-    @if ($kind === 'withdrawn')
+    @if ($kind === 'none')
+        @if ($tooComplex)
+            <p>Nous avons vérifié le planning de ce jour ({{ $lessonsCount }} cours) : <strong>il est trop grand pour que
+            le calcul aboutisse</strong> (trop de moniteurs ou de cours). Aucun changement n’est proposé.</p>
+        @else
+            <p>Nous avons vérifié le planning de ce jour ({{ $lessonsCount }} cours) : <strong>aucun changement de moniteur
+            ne réduit l’attente payée</strong>. Il n’y a rien à faire.</p>
+        @endif
+        <table class="money">
+            <tr><td>Attente payée entre deux cours</td><td class="n">{{ $dur($currentWaitMinutes) }}</td></tr>
+            <tr><td>Coût des moniteurs prévu<br><span class="muted">cours + attente payée</span></td><td class="n">{{ $fmt($currentCost) }}</td></tr>
+        </table>
+        <p>Si le planning change d’ici le premier cours ({{ $firstLessonLabel }}) et qu’un changement devient possible,
+        vous recevrez un nouvel e-mail.</p>
+        @if ($pageUrl)
+            <p><a class="cta" href="{{ $pageUrl }}">Voir la proposition du jour</a></p>
+        @endif
+    @elseif ($kind === 'withdrawn')
         <p>Le planning de ce jour a changé depuis notre dernier e-mail : <strong>plus aucun changement de moniteur ne réduit
         l’attente payée</strong>. Il n’y a rien à faire ; la proposition précédente n’est plus valable.</p>
     @else
@@ -117,8 +134,8 @@
     @endif
 
     <div class="footer">
-        E-mail automatique : envoyé la veille à partir de 18:00 si un changement réduit l’attente payée, puis à nouveau à
-        chaque changement du planning de ce jour, jusqu’au premier cours. Montants calculés comme la paie des moniteurs
+        E-mail automatique : récapitulatif chaque soir à partir de 18:00 pour le lendemain, puis un nouvel e-mail
+        seulement si un changement du planning modifie la proposition, jusqu’au premier cours. Montants calculés comme la paie des moniteurs
         (tarif horaire de chacun, attente entre deux cours payée). Nombre maximum de cours changés par jour : réglable sur la page de la proposition.
     </div>
 </body>
