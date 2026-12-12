@@ -55,7 +55,6 @@ class PlanningCompactionService
     /** @var array<string, array{0:int, 1:?array}> */
     private array $memo = [];
 
-
     private int $expansions = 0;
 
     public function __construct(
