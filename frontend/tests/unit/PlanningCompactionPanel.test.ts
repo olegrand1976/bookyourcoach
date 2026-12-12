@@ -4,7 +4,7 @@ import PlanningCompactionPanel from '~/components/planning/PlanningCompactionPan
 
 // Bandeau du planning : signale la proposition du jour et mène à sa page de validation. Données fictives.
 const proposal = (groups: number) => ({
-  saving_amount: 16,
+  saving_minutes: 40,
   groups: Array.from({ length: groups }, (_, i) => ({ id: i + 1, changes: [{ lesson_id: i + 1 }] })),
 })
 
@@ -25,11 +25,11 @@ describe('PlanningCompactionPanel — bandeau de la proposition de planning', ()
     return w
   }
 
-  it('annonce l’économie et mène à la page de validation du jour', async () => {
+  it('annonce l’attente en moins et mène à la page de validation du jour', async () => {
     get.mockResolvedValue({ data: { success: true, data: proposal(2) } })
     const w = await mountPanel()
     expect(get).toHaveBeenCalledWith('/club/planning-proposals/2099-11-14')
-    expect(w.text()).toContain('de coût moniteurs en moins')
+    expect(w.text()).toContain('40 min d’attente payée en moins')
     expect(w.text()).toContain('2 cours changent de moniteur')
     expect(w.text()).toContain('chiffre d’affaires inchangé')
     const link = w.find('[data-testid="compaction-open"]')

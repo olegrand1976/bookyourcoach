@@ -6,9 +6,13 @@
       Aucune proposition pour ce jour (pas de cours, ou les cours ont déjà commencé).
     </p>
     <template v-else>
-      <!-- Impact financier : le chiffre d'affaires ne bouge pas, seul le coût des moniteurs change. -->
+      <!-- Critère : minutes d'attente payée. Montants pour information : le chiffre d'affaires ne bouge pas. -->
       <section class="rounded-lg border border-gray-200 bg-white p-4" data-testid="proposal-money">
         <h2 class="text-base font-semibold text-gray-900 mb-2">Impact sur la journée</h2>
+        <p v-if="proposal.groups.length" class="mt-0 mb-2 text-sm text-emerald-800 font-semibold" data-testid="proposal-minutes">
+          Attente payée entre les cours : {{ minutes(proposal.current.wait_minutes) }} → {{ minutes(proposal.proposed.wait_minutes) }}
+          ({{ minutes(proposal.saving_minutes) }} en moins)
+        </p>
         <table class="w-full text-sm">
           <tbody>
             <tr class="border-b border-gray-100">
@@ -29,7 +33,7 @@
               </td>
               <td class="py-1.5 text-right whitespace-nowrap">{{ euros(proposal.proposed.total_amount) }}</td>
             </tr>
-            <tr class="font-semibold" :class="proposal.saving_amount > 0 ? 'text-emerald-800 bg-emerald-50' : ''">
+            <tr class="font-semibold">
               <td class="py-1.5 pr-3">Marge du club sur la journée</td>
               <td class="py-1.5 text-right whitespace-nowrap" data-testid="proposal-margin">
                 {{ euros(proposal.current.margin_amount) }}
@@ -38,6 +42,9 @@
             </tr>
           </tbody>
         </table>
+        <p class="mt-2 mb-0 text-xs text-gray-500">
+          Montants pour information, au tarif de chaque moniteur : la proposition ne tient compte que des minutes d’attente.
+        </p>
         <p v-if="proposal.applied_count || proposal.rejected_count" class="mt-2 mb-0 text-xs text-gray-600">
           Déjà décidé ce jour : {{ proposal.applied_count }} cours validé(s), {{ proposal.rejected_count }} refusé(s) — le
           coût « prévu » tient compte des changements déjà validés.
@@ -57,7 +64,7 @@
             data-testid="proposal-apply-all"
             @click="applyAll"
           >
-            Tout valider ({{ signed(proposal.saving_amount) }})
+            Tout valider (−{{ minutes(proposal.saving_minutes) }})
           </button>
         </div>
 
@@ -65,7 +72,7 @@
           Journée trop chargée pour calculer une proposition.
         </p>
         <p v-else-if="!proposal.groups.length" class="text-sm text-gray-600 bg-white rounded-lg border border-gray-200 p-4" data-testid="proposal-empty">
-          Aucun changement ne fait économiser sur ce jour{{ proposal.max_changes === 0 ? ' (propositions désactivées : 0 cours changé par jour)' : '' }}.
+          Aucun changement ne réduit l’attente payée ce jour-là{{ proposal.max_changes === 0 ? ' (propositions désactivées : 0 cours changé par jour)' : '' }}.
         </p>
 
         <ul class="space-y-3 list-none p-0 m-0">
@@ -78,10 +85,8 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="m-0 text-sm">
                 <span class="font-semibold">{{ g.changes.length > 1 ? `Échange lié (${g.changes.length} cours, à valider ensemble)` : g.changes[0].time }}</span>
-                <span class="ml-2 text-emerald-800">économie {{ euros(g.saving) }}</span>
-                <span class="ml-1 text-xs text-gray-500">
-                  (attente {{ g.wait_minutes_delta <= 0 ? '−' : '+' }}{{ minutes(Math.abs(g.wait_minutes_delta)) }}<template v-if="g.lessons_delta !== 0">, tarif des cours {{ signed(g.lessons_delta) }}</template>)
-                </span>
+                <span class="ml-2 text-emerald-800">{{ minutes(Math.abs(g.wait_minutes_delta)) }} d’attente en moins</span>
+                <span class="ml-1 text-xs text-gray-500">({{ signed(g.saving) }} sur le coût)</span>
               </p>
               <span v-if="g.can_apply" class="flex gap-2">
                 <button
@@ -126,7 +131,7 @@
           </li>
         </ul>
         <p v-if="proposal.groups.length > 1" class="mt-2 text-xs text-gray-500">
-          L’économie de chaque changement est calculée s’il est validé seul ; après chaque décision, la proposition est
+          L’effet de chaque changement est calculé s’il est validé seul ; après chaque décision, la proposition est
           recalculée sur le planning à jour.
         </p>
       </section>
@@ -180,8 +185,9 @@
 import { computed, ref, watch } from 'vue'
 
 /**
- * Page de validation de la proposition de planning : chaque changement (ou échange lié) se valide ou se refuse à part,
- * avec son impact. Le chiffre d'affaires des cours ne change pas ; seul le coût des moniteurs (donc la marge) bouge.
+ * Page de validation de la proposition de planning : chaque changement (ou échange lié) se valide ou se refuse à part.
+ * Critère : minutes d'attente payée (les tarifs n'entrent pas dans le choix). Montants affichés pour information : le
+ * chiffre d'affaires des cours ne change pas, le coût des moniteurs (donc la marge) peut bouger.
  */
 interface Change { lesson_id: number, time: string, students: string, from_teacher: string, to_teacher: string }
 interface Group {
@@ -204,6 +210,7 @@ interface Proposal {
   revenue_amount: number
   current: Side
   proposed: Side
+  saving_minutes: number
   saving_amount: number
   groups: Group[]
   teachers: { teacher_id: number, name: string, before: TeacherDay, after: TeacherDay }[]

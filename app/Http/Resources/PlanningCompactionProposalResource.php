@@ -8,8 +8,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Proposition de planning d'un jour, telle que la page de validation l'affiche : impact financier (chiffre d'affaires
- * inchangé, coût des moniteurs avant / après), effet par moniteur, changements à valider un par un.
+ * Proposition de planning d'un jour, telle que la page de validation l'affiche : minutes d'attente payée en moins (le
+ * critère), impact financier pour information (chiffre d'affaires inchangé, coût des moniteurs avant / après), effet par
+ * moniteur, changements à valider un par un.
  *
  * @mixin PlanningCompactionProposal
  */
@@ -61,6 +62,7 @@ class PlanningCompactionProposalResource extends JsonResource
                 'total_amount' => $this->resource->proposedCost(),
                 'margin_amount' => round((float) $this->revenue_amount - $this->resource->proposedCost(), 2),
             ],
+            'saving_minutes' => $this->resource->savingMinutes(),
             'saving_amount' => $this->resource->savingAmount(),
             'groups' => array_values($groups),
             'teachers' => $service->describeTeachers($this->resource),

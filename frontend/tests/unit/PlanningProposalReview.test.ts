@@ -23,6 +23,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
   revenue_amount: 144,
   current: side(84, 28),
   proposed: side(52, 0),
+  saving_minutes: 80,
   saving_amount: 32,
   groups: [group(3), group(7)],
   teachers: [{ teacher_id: 1, name: 'Moniteur A', before: { lessons: 2, from: '09:00', to: '10:00', wait_minutes: 20, cost: 24 }, after: { lessons: 1, from: '09:00', to: '09:20', wait_minutes: 0, cost: 8 } }],
@@ -53,8 +54,11 @@ describe('PlanningProposalReview — validation un par un', () => {
     return w
   }
 
-  it('montre le chiffre d’affaires inchangé, le coût des moniteurs et la marge avant / après', async () => {
+  it('met en avant l’attente en moins, puis le chiffre d’affaires inchangé, le coût et la marge pour information', async () => {
     const w = await mountReview()
+    expect(w.find('[data-testid="proposal-minutes"]').text()).toContain('1 h 20 en moins')
+    expect(w.find('[data-testid="proposal-group-3"]').text()).toContain('40 min d’attente en moins')
+    expect(w.text()).toContain('ne tient compte que des minutes d’attente')
     expect(get).toHaveBeenCalledWith('/club/planning-proposals/2099-11-14')
     const money = w.find('[data-testid="proposal-money"]').text()
     expect(money).toContain('inchangé')

@@ -202,9 +202,6 @@ return [
     'planning_compaction' => [
         'send_from' => env('PLANNING_COMPACTION_SEND_FROM', '18:00'),
         'eve_reminders_at' => env('PLANNING_COMPACTION_EVE_REMINDERS_AT', '21:30'),
-        // wait : réduire l'attente payée (demande du 12/12), jamais au prix d'un coût total plus élevé ;
-        // total : réduire le coût total des moniteurs (confie aussi des cours aux moniteurs moins chers).
-        'objective' => env('PLANNING_COMPACTION_OBJECTIVE', 'wait'),
     ],
 
 ];

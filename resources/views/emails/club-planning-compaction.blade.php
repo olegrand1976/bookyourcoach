@@ -31,6 +31,7 @@
         $signed = fn (float $v) => ($v > 0 ? '+' : ($v < 0 ? '−' : '')).number_format(abs($v), 2, ',', ' ').' €';
         $dur = fn (int $m) => $m >= 60 ? intdiv($m, 60).' h '.str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT) : $m.' min';
         $saving = round($currentCost - $proposedCost, 2);
+        $savedMinutes = max(0, $currentWaitMinutes - $proposedWaitMinutes);
         $changesCount = array_sum(array_map(fn ($g) => count($g['rows']), $groups));
     @endphp
 
@@ -41,8 +42,8 @@
     </div>
 
     @if ($kind === 'withdrawn')
-        <p>Le planning de ce jour a changé depuis notre dernier e-mail : <strong>plus aucun changement de moniteur ne fait
-        économiser</strong>. Il n’y a rien à faire ; la proposition précédente n’est plus valable.</p>
+        <p>Le planning de ce jour a changé depuis notre dernier e-mail : <strong>plus aucun changement de moniteur ne réduit
+        l’attente payée</strong>. Il n’y a rien à faire ; la proposition précédente n’est plus valable.</p>
     @else
         @if ($kind === 'update')
             <div class="notice">
@@ -52,14 +53,17 @@
         @endif
 
         <p>En confiant {{ $changesCount > 1 ? 'ces '.$changesCount.' cours' : 'ce cours' }} à un autre moniteur déjà présent,
-        <strong>aux mêmes heures</strong>, le club paie moins ses moniteurs ce jour-là. Aucun horaire d’élève ne change.</p>
+        <strong>aux mêmes heures</strong>, les moniteurs attendent moins entre leurs cours :
+        <strong>{{ $dur($savedMinutes) }} d’attente payée en moins</strong> ({{ $dur($currentWaitMinutes) }} → {{ $dur($proposedWaitMinutes) }}).
+        Aucun horaire d’élève ne change.</p>
 
         <table class="money">
             <tr><td>Chiffre d’affaires des cours du jour (payé par les élèves)</td><td class="n">{{ $fmt($revenueAmount) }} — inchangé</td></tr>
-            <tr><td>Coût des moniteurs aujourd’hui prévu<br><span class="muted">cours + attente payée entre deux cours ({{ $dur($currentWaitMinutes) }})</span></td><td class="n">{{ $fmt($currentCost) }}</td></tr>
+            <tr><td>Coût des moniteurs prévu<br><span class="muted">cours + attente payée entre deux cours ({{ $dur($currentWaitMinutes) }})</span></td><td class="n">{{ $fmt($currentCost) }}</td></tr>
             <tr><td>Coût des moniteurs avec tous les changements<br><span class="muted">attente payée ramenée à {{ $dur($proposedWaitMinutes) }}</span></td><td class="n">{{ $fmt($proposedCost) }}</td></tr>
-            <tr class="total"><td>Marge du club sur la journée</td><td class="n">{{ $signed($saving) }}</td></tr>
+            <tr class="total"><td>Effet sur la marge du club</td><td class="n">{{ $signed($saving) }}</td></tr>
         </table>
+        <p class="muted">Montants à titre d’information, au tarif de chaque moniteur : la proposition ne tient compte que des minutes d’attente.</p>
 
         <p><strong>Changements proposés</strong> — chacun se valide ou se refuse séparément :</p>
         @foreach ($groups as $g)
@@ -70,7 +74,8 @@
                     @else
                         {{ $g['rows'][0]['time'] }}
                     @endif
-                    — <span class="saving">économie {{ $fmt((float) $g['saving']) }}</span>
+                    — <span class="saving">{{ $dur((int) $g['minutes']) }} d’attente en moins</span>
+                    <span class="muted">({{ $signed((float) $g['saving']) }} sur le coût)</span>
                 </div>
                 <table class="rows">
                     <tr><th>Heure</th><th>Élève(s)</th><th>Moniteur prévu</th><th>Moniteur proposé</th></tr>
@@ -80,7 +85,7 @@
                 </table>
             </div>
         @endforeach
-        <p class="muted">L’économie d’un changement est calculée s’il est validé seul ; validés ensemble, ils font {{ $fmt($saving) }}.</p>
+        <p class="muted">L’effet d’un changement est calculé s’il est validé seul ; validés ensemble : {{ $dur($savedMinutes) }} d’attente en moins.</p>
 
         @if ($teachers !== [])
             <p><strong>Effet pour les moniteurs</strong></p>
@@ -112,9 +117,9 @@
     @endif
 
     <div class="footer">
-        E-mail automatique : envoyé la veille à partir de 18:00 si un changement fait économiser, puis à nouveau à chaque
-        changement du planning de ce jour, jusqu’au premier cours. Coût calculé comme la paie des moniteurs (tarif horaire
-        de chacun, attente entre deux cours payée). Nombre maximum de cours changés par jour : réglable sur la page de la proposition.
+        E-mail automatique : envoyé la veille à partir de 18:00 si un changement réduit l’attente payée, puis à nouveau à
+        chaque changement du planning de ce jour, jusqu’au premier cours. Montants calculés comme la paie des moniteurs
+        (tarif horaire de chacun, attente entre deux cours payée). Nombre maximum de cours changés par jour : réglable sur la page de la proposition.
     </div>
 </body>
 </html>

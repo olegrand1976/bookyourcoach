@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Mail;
 
 /**
  * Proposition de planning (toutes les 15 min) : pour chaque club, recalcule sur le planning actuel les changements de
- * moniteur à heure égale qui réduisent le coût des moniteurs, pour demain (à partir de 18:00 la veille) et pour
+ * moniteur à heure égale qui réduisent l'attente payée entre deux cours (en minutes, sans regarder les tarifs), pour demain (à partir de 18:00 la veille) et pour
  * aujourd'hui (jusqu'au premier cours). Un e-mail part aux responsables la première fois, puis à chaque fois que la
  * proposition change ; plus rien après le premier cours du jour. Rien n'est modifié : le club valide changement par
  * changement sur la page de la proposition.
@@ -27,7 +27,7 @@ class ProposePlanningCompactionCommand extends Command
                             {--dry-run : Calculer et afficher sans enregistrer ni envoyer}
                             {--force : Renvoyer l’e-mail même si la proposition n’a pas changé}';
 
-    protected $description = 'Proposition de planning : moins de coût moniteurs sans changer les horaires des élèves, e-mail à chaque changement.';
+    protected $description = 'Proposition de planning : moins d’attente payée entre les cours sans changer les horaires des élèves, e-mail à chaque changement.';
 
     public function __construct(private readonly PlanningCompactionService $service)
     {
@@ -133,7 +133,7 @@ class ProposePlanningCompactionCommand extends Command
         $proposal->save();
         Log::info('Proposition de planning envoyée', [
             'club_id' => $club->id, 'date' => $ymd, 'proposal_id' => $proposal->id, 'kind' => $kind,
-            'changes' => count($proposal->reassignments ?? []), 'saving' => $proposal->savingAmount(),
+            'changes' => count($proposal->reassignments ?? []), 'minutes' => $proposal->savingMinutes(), 'saving' => $proposal->savingAmount(),
         ]);
 
         return true;
@@ -146,7 +146,9 @@ class ProposePlanningCompactionCommand extends Command
     {
         $groups = [];
         foreach ($this->service->describe($proposal) as $row) {
-            $groups[$row['group']] ??= ['id' => $row['group'], 'saving' => $row['group_saving'], 'rows' => []];
+            $groups[$row['group']] ??= [
+                'id' => $row['group'], 'minutes' => -$row['group_wait_minutes_delta'], 'saving' => $row['group_saving'], 'rows' => [],
+            ];
             $groups[$row['group']]['rows'][] = $row;
         }
 
@@ -161,9 +163,9 @@ class ProposePlanningCompactionCommand extends Command
             $r['current']['total_amount'], $r['proposed']['total_amount'],
             $r['current']['wait_minutes'], $r['proposed']['wait_minutes'], count($r['changes'])));
         foreach ($r['changes'] as $c) {
-            $this->line(sprintf('  cours #%d %s : moniteur #%d → #%d (groupe %d, %.2f € seul)',
+            $this->line(sprintf('  cours #%d %s : moniteur #%d → #%d (groupe %d, seul : %d min d’attente, %+.2f € de coût)',
                 $c['lesson_id'], substr($c['start_time'], 11, 5), $c['from_teacher_id'], $c['to_teacher_id'], $c['group'],
-                $c['group_saving_cents'] / 100));
+                $c['group_wait_minutes_delta'], -$c['group_saving_cents'] / 100));
         }
     }
 }
