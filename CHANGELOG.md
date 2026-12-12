@@ -4,6 +4,32 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.3.0] — 2026-12-12
+
+### Ajouté
+- **Proposition de planning** (#67, Q593, Q594, demandes du 12/12) : `planning:propose-compaction` (toutes les 15 min
+  de 6 h à 22 h 45) calcule pour chaque club les changements de moniteur **à heure égale** qui réduisent l'attente payée
+  entre cours (règle de la paie : `CommissionCalculationService::applyInterLessonGapCompensation`, arrondi au centime
+  par attente). `PlanningCompactionService` : programmation dynamique exacte sur les heures de début (état = fin du
+  dernier cours de chaque moniteur), seulement les moniteurs déjà présents ce jour-là et sur un type de cours qu'ils
+  donnent déjà ce jour-là, jamais deux cours en même temps, au plus `clubs.planning_compaction_max_changes` cours changés
+  (3 par défaut, 0 = désactivé) ; coût réel (cours au tarif du nouveau moniteur + attente) : un changement qui ne fait
+  pas baisser le coût total n'est jamais proposé ; objectif `PLANNING_COMPACTION_OBJECTIVE` (`wait` par défaut,
+  `total`) ; cours refusés, en attente ou commencés jamais déplacés ; journée trop grande → aucune proposition.
+  E-mail aux responsables (`ClubPlanningCompactionMail`) la veille dès 18:00, puis à chaque changement de la proposition
+  (empreinte `mailed_fingerprint`) jusqu'au premier cours, et « plus de changement proposé » si elle disparaît : chiffre
+  d'affaires (inchangé), coût des moniteurs avant / après, marge, économie de chaque changement, effet par moniteur.
+  **Validation un par un** : page `/club/proposition-planning` (`PlanningProposalReview.vue`), bandeau dans le planning
+  (`PlanningCompactionPanel.vue`) ; `GET /club/planning-proposals/{date}` (recalculée sur le planning actuel),
+  `POST …/apply` (groupes), `POST …/reject` (groupe refusé pour ce jour), `POST …/recompute` (plafond). Validation
+  jusqu'au début du cours ; 409 si le planning a changé. Après les rappels de 21:30, un changement validé envoie aux
+  moniteurs concernés et aux élèves du cours leur programme à jour (`TeacherEveReminderMail` / `StudentEveReminderMail`
+  avec `updated`). Chaque changement est tracé (`lesson_action_logs` `updated`, source `planning_compaction` ;
+  `lesson_movement_histories` `teacher_reassigned`). Table `planning_compaction_proposals`.
+  `CommissionCalculationService::effectiveHourlyRateForTeacherInClub` rendu public (même calcul).
+  Simulation sur le club pilote (12/12) : attente payée −52 % sur les 5 jours de cours suivants, −61 % sur
+  octobre-novembre, ~2 cours changés par jour. Déclencheur `bookyourcoach-cron-planning-compaction` créé en pause.
+
 ## [2.2.1] — 2026-12-11
 
 ### Corrigé

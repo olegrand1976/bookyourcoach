@@ -194,4 +194,17 @@ return [
         'notify_email_max_lines' => (int) env('MAILBOX_NOTIFY_EMAIL_MAX_LINES', 20),
     ],
 
+    /*
+    | Proposition de planning (planning:propose-compaction, toutes les 15 min) : premier envoi pour le lendemain à
+    | partir de send_from la veille, puis nouvel e-mail à chaque changement jusqu'au premier cours du jour. Un changement
+    | validé après eve_reminders_at la veille (rappels déjà partis) est annoncé aux moniteurs et élèves concernés.
+    */
+    'planning_compaction' => [
+        'send_from' => env('PLANNING_COMPACTION_SEND_FROM', '18:00'),
+        'eve_reminders_at' => env('PLANNING_COMPACTION_EVE_REMINDERS_AT', '21:30'),
+        // wait : réduire l'attente payée (demande du 12/12), jamais au prix d'un coût total plus élevé ;
+        // total : réduire le coût total des moniteurs (confie aussi des cours aux moniteurs moins chers).
+        'objective' => env('PLANNING_COMPACTION_OBJECTIVE', 'wait'),
+    ],
+
 ];

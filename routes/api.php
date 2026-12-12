@@ -340,6 +340,12 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
     Route::post('/recurring-slots/{id}/materialize-lesson', [\App\Http\Controllers\Api\RecurringSlotController::class, 'materializeLesson']);
     Route::post('/recurring-slots/{id}/regenerate-future-lessons', [\App\Http\Controllers\Api\RecurringSlotController::class, 'regenerateFutureLessons']);
 
+    // Proposition de planning : moins de coût moniteurs, mêmes horaires, validation un par un (Q593, Q594)
+    Route::get('/planning-proposals/{date}', [\App\Http\Controllers\Api\ClubPlanningCompactionController::class, 'show']);
+    Route::post('/planning-proposals/{date}/recompute', [\App\Http\Controllers\Api\ClubPlanningCompactionController::class, 'recompute']);
+    Route::post('/planning-proposals/{date}/apply', [\App\Http\Controllers\Api\ClubPlanningCompactionController::class, 'apply']);
+    Route::post('/planning-proposals/{date}/reject', [\App\Http\Controllers\Api\ClubPlanningCompactionController::class, 'reject']);
+
     // Jours de fermeture / congés (planning)
     Route::get('/closure-days', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'index']);
     Route::get('/closure-days/impact', [\App\Http\Controllers\Api\ClubClosureDayController::class, 'impact']);

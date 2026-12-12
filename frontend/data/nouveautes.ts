@@ -6,6 +6,20 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-12',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Proposition de planning : dès 18 h la veille, vous recevez par e-mail les cours qui pourraient changer de moniteur, à la même heure, pour payer moins d’attente entre les cours. L’e-mail donne l’effet sur la journée : chiffre d’affaires inchangé, coût des moniteurs avant et après, et l’économie de chaque changement. Un nouvel e-mail arrive si le planning change, jusqu’au premier cours.',
+      },
+      {
+        profil: 'club',
+        texte: 'Rien n’est modifié sans votre accord : sur la page de la proposition, vous validez ou refusez chaque changement séparément, jusqu’au début du cours. Si les rappels sont déjà partis, le moniteur et l’élève concernés reçoivent leur programme à jour. Vous y choisissez aussi le nombre maximum de cours changés par jour (3 par défaut, 0 pour ne plus rien recevoir).',
+      },
+    ],
+  },
+  {
     version: '2.2.1',
     date: '2026-12-11',
     changements: [

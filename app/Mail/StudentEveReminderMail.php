@@ -22,12 +22,18 @@ class StudentEveReminderMail extends Mailable
         public string $clubName,
         public string $dateLabel,
         public array $recipient,
+        // Programme modifié après l'envoi des rappels (proposition de planning validée tard) : objet « Modification ».
+        public bool $updated = false,
     ) {}
 
     public function envelope(): Envelope
     {
         $first = $this->recipient['lessons'][0]['start'] ?? '';
         $what = count($this->recipient['lessons']) > 1 ? 'Vos cours de demain' : 'Votre cours de demain';
+
+        if ($this->updated) {
+            return new Envelope(subject: "[Modification] Changement de moniteur — {$this->dateLabel} — {$this->clubName}");
+        }
 
         return new Envelope(
             subject: "Rappel : {$what} à {$first} ({$this->dateLabel}) — {$this->clubName}",
@@ -38,7 +44,7 @@ class StudentEveReminderMail extends Mailable
     {
         return new Content(
             view: 'emails.student-eve-reminder',
-            with: ['clubName' => $this->clubName, 'dateLabel' => $this->dateLabel, 'recipient' => $this->recipient],
+            with: ['clubName' => $this->clubName, 'dateLabel' => $this->dateLabel, 'recipient' => $this->recipient, 'updated' => $this->updated],
         );
     }
 }

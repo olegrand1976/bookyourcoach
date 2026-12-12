@@ -20,19 +20,30 @@
 <body>
     <div class="header">
         <p>{{ $clubName }}</p>
-        <h1>Vos cours de demain, {{ $dateLabel }}</h1>
+        <h1>{{ ($updated ?? false) ? 'Vos cours modifiés' : 'Vos cours de demain' }}, {{ $dateLabel }}</h1>
     </div>
 
     <p>Bonjour {{ $teacher['name'] }},</p>
 
-    @if ($teacher['opens_alone'])
+    @if ($updated ?? false)
+        <div class="alone">
+            <strong>Votre programme a changé depuis le rappel précédent :</strong> le club a confié un cours à un autre
+            moniteur, à la même heure. Voici votre programme à jour, qui remplace le précédent.
+        </div>
+        @if (count($teacher['lessons']) === 0)
+            <p>Vous n’avez plus aucun cours ce jour-là.</p>
+        @endif
+    @endif
+
+    @if ($teacher['opens_alone'] && count($teacher['lessons']) > 0)
         <div class="alone">
             <strong>Vous serez seul(e) au premier cours de la matinée ({{ $teacher['lessons'][0]['start'] }}).</strong><br>
             Merci d’arriver un peu plus tôt pour ouvrir et tout préparer avant l’arrivée de l’élève.
         </div>
     @endif
 
-    <p>Voici vos {{ count($teacher['lessons']) > 1 ? count($teacher['lessons']).' cours' : 'cours' }} de demain :</p>
+    @if (count($teacher['lessons']) > 0)
+    <p>Voici vos {{ count($teacher['lessons']) > 1 ? count($teacher['lessons']).' cours' : 'cours' }} {{ ($updated ?? false) ? 'du '.$dateLabel : 'de demain' }} :</p>
     <table>
         <thead><tr><th>Heure</th><th>Élève(s)</th></tr></thead>
         <tbody>
@@ -41,6 +52,7 @@
         @endforeach
         </tbody>
     </table>
+    @endif
 
     <div class="footer">
         <p>Rappel automatique envoyé la veille au soir par BookYourCoach. En cas d’empêchement, prévenez le club au plus vite.</p>

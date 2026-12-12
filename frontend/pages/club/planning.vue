@@ -431,6 +431,11 @@
               <span>— pas de déduction abonnement pour les nouveaux cours créés ce jour. La grille est en lecture seule pour les créations.</span>
             </div>
 
+            <!-- Proposition de planning : moins de coût moniteurs, mêmes horaires ; validation sur sa page (Q593, Q594). -->
+            <PlanningCompactionPanel
+              v-if="selectedDate && !isSelectedDateClosure"
+              :date="selectedDateYmd" />
+
             <!-- Chargement des cours en échec : la journée affichée est incomplète.
                  Sans ce signal, une journée vide est indiscernable d'une journée sans cours. -->
             <div
@@ -1717,6 +1722,7 @@ import {
 } from '~/composables/planning/usePlanningPlaceholders'
 import PlanningTimeSlotHeader from '~/components/planning/PlanningTimeSlotHeader.vue'
 import PlanningSlotAnomaliesDrawer from '~/components/planning/PlanningSlotAnomaliesDrawer.vue'
+import PlanningCompactionPanel from '~/components/planning/PlanningCompactionPanel.vue'
 import type { AnomalyDrawerEntry } from '~/components/planning/PlanningSlotAnomaliesDrawer.vue'
 import PlanningDayAnomalyBar from '~/components/planning/PlanningDayAnomalyBar.vue'
 import type { AnomalyFilter } from '~/components/planning/PlanningDayAnomalyBar.vue'

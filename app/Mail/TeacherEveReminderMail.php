@@ -23,11 +23,18 @@ class TeacherEveReminderMail extends Mailable
         public string $clubName,
         public string $dateLabel,
         public array $teacher,
+        // Programme modifié après l'envoi des rappels (proposition de planning validée tard) : objet « Modification ».
+        public bool $updated = false,
     ) {}
 
     public function envelope(): Envelope
     {
         $first = $this->teacher['lessons'][0]['start'] ?? '';
+        if ($this->updated) {
+            return new Envelope(subject: $first !== ''
+                ? "[Modification] Vos cours du {$this->dateLabel} — premier à {$first} — {$this->clubName}"
+                : "[Modification] Plus de cours pour vous le {$this->dateLabel} — {$this->clubName}");
+        }
         $prefix = $this->teacher['opens_alone'] ? '[Ouverture] ' : '';
 
         return new Envelope(
@@ -39,7 +46,7 @@ class TeacherEveReminderMail extends Mailable
     {
         return new Content(
             view: 'emails.teacher-eve-reminder',
-            with: ['clubName' => $this->clubName, 'dateLabel' => $this->dateLabel, 'teacher' => $this->teacher],
+            with: ['clubName' => $this->clubName, 'dateLabel' => $this->dateLabel, 'teacher' => $this->teacher, 'updated' => $this->updated],
         );
     }
 }

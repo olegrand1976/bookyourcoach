@@ -92,7 +92,8 @@ class Club extends Model
         'default_subscription_validity_value' => 'integer',
         'seasonal_variation' => 'decimal:2',
         'weather_dependency' => 'boolean',
-        'qr_code_generated_at' => 'datetime'
+        'qr_code_generated_at' => 'datetime',
+        'planning_compaction_max_changes' => 'integer',
     ];
 
     protected $attributes = [

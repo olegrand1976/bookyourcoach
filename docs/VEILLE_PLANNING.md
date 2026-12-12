@@ -71,6 +71,57 @@ gcloud run jobs execute bookyourcoach-cron-prolong --region=europe-west9 --wait 
 
 Toujours faire une sauvegarde avant `--apply` (`gcloud sql export sql …`).
 
+## Proposition de planning (la veille dès 18:00, puis à chaque changement)
+
+Décisions Q593 et Q594 du 12/12/2026, complétées le 12/12 (validation un par un, impact financier, e-mail à chaque
+changement). But : réduire l'**attente payée** des moniteurs. La paie rémunère tout intervalle entre deux cours d'un même
+moniteur le même jour, au tarif horaire du moniteur, sans plafond
+(`CommissionCalculationService::applyInterLessonGapCompensation`). Contrainte : **aucun horaire d'élève ne change**.
+
+Le seul levier est donc de confier des cours à un autre moniteur, à heure égale. Calcul exact
+(`PlanningCompactionService`, programmation dynamique, sans IA ni service externe), pour chaque club actif dont le plafond
+`clubs.planning_compaction_max_changes` est > 0 (3 par défaut) :
+- seulement les moniteurs déjà présents ce jour-là, et seulement sur un type de cours qu'ils donnent déjà ce jour-là ;
+- jamais deux cours en même temps pour un moniteur ; au plus N cours changent de moniteur ;
+- objectif (`PLANNING_COMPACTION_OBJECTIVE`) : `wait` (défaut) = le moins d'attente payée, puis le moins de changements,
+  puis le coût des cours le plus bas ; `total` = le coût total des moniteurs le plus bas ;
+- **coût réel** : un cours confié à un autre moniteur est payé à son tarif. Un changement qui ne fait pas baisser le coût
+  total (attente + cours) n'est jamais proposé ;
+- les cours refusés par le club, en attente ou déjà commencés gardent leur moniteur ;
+- rien un jour de congé ; journée trop grande (plus de 8 moniteurs ou 150 cours) : aucune proposition.
+
+**Impact financier** (mail, page, bandeau) : le chiffre d'affaires des cours (prix payé par les élèves) ne change pas ;
+seul le coût des moniteurs change (cours + attente), donc la marge du club du même montant. Chaque changement porte son
+économie s'il est validé seul.
+
+**Validation un par un** : page `/club/proposition-planning?date=AAAA-MM-JJ` (lien de l'e-mail, bandeau du planning).
+Chaque changement se valide ou se refuse séparément ; un « échange lié » (un moniteur reprend un cours au moment où il en
+cède un autre) se valide d'un bloc, sinon un moniteur aurait deux cours à la fois. Après chaque décision, la proposition
+est recalculée sur le planning à jour (changements validés acquis, refus conservés pour ce jour). La page règle aussi le
+plafond (0 = plus de proposition). Validation possible jusqu'au début du cours concerné ; refusée si un cours a changé
+depuis l'affichage (HTTP 409, la page se recharge).
+
+**E-mails aux responsables** : commande `planning:propose-compaction` toutes les 15 min de 6 h à 22 h 45
+(Cloud Run Job `bookyourcoach-cron-planning-compaction`). Pour demain dès 18:00 la veille, et pour aujourd'hui jusqu'au
+premier cours : un e-mail la première fois qu'un changement fait économiser, puis un nouvel e-mail **à chaque fois que la
+proposition change** (cours ajouté, annulé, déplacé…), et un dernier « plus de changement proposé » si elle disparaît.
+Rien après le premier cours du jour. Les décisions prises sur la page ne déclenchent pas d'e-mail (le responsable voit
+déjà la proposition à jour). Empreinte des changements proposés : `planning_compaction_proposals.mailed_fingerprint`.
+
+**Rappels déjà partis** : un changement validé après 21:30 la veille (`PLANNING_COMPACTION_EVE_REMINDERS_AT`) envoie
+aussitôt aux moniteurs concernés (ancien et nouveau) et aux élèves du cours leur programme à jour, marqué « Modification ».
+
+Chaque changement est tracé dans l'historique du cours (`updated`, source `planning_compaction`, ancien moniteur) et dans
+les mouvements (`teacher_reassigned`). Le cours garde son abonnement et son prix ; la série récurrente garde son moniteur.
+
+```bash
+php artisan planning:propose-compaction --dry-run                 # aujourd'hui (+ demain après 18:00), sans rien enregistrer ni envoyer
+php artisan planning:propose-compaction --date=2026-12-19 --club=11 --dry-run
+```
+
+Simulation sur le club pilote (12/12/2026, lecture seule) : 287 € → 138 € d'attente payée sur les 5 jours de cours
+suivants (−52 %), 545 € → 214 € sur octobre-novembre (−61 %), environ 2 cours changés par jour.
+
 ## Rappels de la veille au soir (21h30)
 
 Commande `lessons:send-eve-reminders` (Cloud Run Job `bookyourcoach-cron-eve-reminders`, 21:30 Europe/Brussels) :
