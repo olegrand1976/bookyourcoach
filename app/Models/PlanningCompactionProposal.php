@@ -6,16 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Proposition de planning de la veille : échanges de moniteurs à heure égale pour réduire l'attente payée entre cours.
+ * Proposition de planning d'un jour : changements de moniteur à heure égale qui réduisent le coût des moniteurs.
+ * Recalculée sur le planning actuel ; les refus et validations du club sont conservés.
  * Voir App\Services\PlanningCompactionService et docs/VEILLE_PLANNING.md.
  */
 class PlanningCompactionProposal extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
-
-    public const STATUS_APPLIED = 'applied';
-
-    public const STATUS_PARTIALLY_APPLIED = 'partially_applied';
 
     public const STATUS_NO_GAIN = 'no_gain';
 
@@ -27,12 +24,20 @@ class PlanningCompactionProposal extends Model
         'status',
         'max_changes',
         'lessons_count',
+        'revenue_amount',
+        'current_lessons_pay_amount',
         'current_gap_minutes',
         'current_gap_amount',
+        'proposed_lessons_pay_amount',
         'proposed_gap_minutes',
         'proposed_gap_amount',
         'reassignments',
+        'teacher_effects',
+        'rejected_lesson_ids',
+        'applied_lesson_ids',
         'computed_at',
+        'mailed_fingerprint',
+        'mail_count',
         'mailed_at',
         'applied_at',
         'applied_by_user_id',
@@ -42,12 +47,19 @@ class PlanningCompactionProposal extends Model
         'lesson_date' => 'date:Y-m-d',
         'max_changes' => 'integer',
         'lessons_count' => 'integer',
+        'revenue_amount' => 'decimal:2',
+        'current_lessons_pay_amount' => 'decimal:2',
         'current_gap_minutes' => 'integer',
         'current_gap_amount' => 'decimal:2',
+        'proposed_lessons_pay_amount' => 'decimal:2',
         'proposed_gap_minutes' => 'integer',
         'proposed_gap_amount' => 'decimal:2',
         'reassignments' => 'array',
+        'teacher_effects' => 'array',
+        'rejected_lesson_ids' => 'array',
+        'applied_lesson_ids' => 'array',
         'computed_at' => 'datetime',
+        'mail_count' => 'integer',
         'mailed_at' => 'datetime',
         'applied_at' => 'datetime',
     ];
@@ -62,13 +74,19 @@ class PlanningCompactionProposal extends Model
         return $this->belongsTo(User::class, 'applied_by_user_id');
     }
 
-    public function gainAmount(): float
+    public function currentCost(): float
     {
-        return round((float) $this->current_gap_amount - (float) $this->proposed_gap_amount, 2);
+        return round((float) $this->current_lessons_pay_amount + (float) $this->current_gap_amount, 2);
     }
 
-    public function hasPendingChanges(): bool
+    public function proposedCost(): float
     {
-        return collect($this->reassignments ?? [])->contains(fn (array $c) => empty($c['applied_at']));
+        return round((float) $this->proposed_lessons_pay_amount + (float) $this->proposed_gap_amount, 2);
+    }
+
+    /** Économie sur le coût des moniteurs si tous les changements en attente sont validés (= marge en plus). */
+    public function savingAmount(): float
+    {
+        return round($this->currentCost() - $this->proposedCost(), 2);
     }
 }

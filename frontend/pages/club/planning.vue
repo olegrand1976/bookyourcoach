@@ -431,12 +431,10 @@
               <span>— pas de déduction abonnement pour les nouveaux cours créés ce jour. La grille est en lecture seule pour les créations.</span>
             </div>
 
-            <!-- Proposition de planning de la veille : moins d'attente payée, mêmes horaires (Q593, Q594). -->
+            <!-- Proposition de planning : moins de coût moniteurs, mêmes horaires ; validation sur sa page (Q593, Q594). -->
             <PlanningCompactionPanel
               v-if="selectedDate && !isSelectedDateClosure"
-              :date="selectedDateYmd"
-              :open-initially="openCompactionFromLink"
-              @applied="loadLessons()" />
+              :date="selectedDateYmd" />
 
             <!-- Chargement des cours en échec : la journée affichée est incomplète.
                  Sans ce signal, une journée vide est indiscernable d'une journée sans cours. -->
@@ -1977,8 +1975,6 @@ const selectedSlotForLesson = ref<OpenSlot | null>(null)
 const selectedSlot = ref<OpenSlot | null>(null) // Créneau sélectionné pour filtrage
 const selectedDate = ref<Date | null>(null) // Date sélectionnée pour filtrage des cours
 const selectedDateInput = ref<string>('') // Input date (format YYYY-MM-DD)
-// Lien du mail de 18:00 (?date=…&proposition=1) : ouvrir la proposition de planning du jour.
-const openCompactionFromLink = ref(false)
 /** Dates YYYY-MM-DD marquées comme jour de fermeture (API /club/closure-days) */
 const closureDates = ref<string[]>([])
 
@@ -5968,15 +5964,6 @@ onMounted(async () => {
   if (slotId && selectedSlot.value && dateFromQuery) {
     await nextTick()
     await openCreateLessonModal(selectedSlot.value, timeFromQuery || undefined, dateFromQuery)
-    await router.replace({ path: '/club/planning', query: {} })
-  }
-
-  // Lien du mail « Proposition de planning » : se placer sur le jour proposé et ouvrir la proposition.
-  if (!slotId && route.query.proposition === '1' && dateFromQuery && /^\d{4}-\d{2}-\d{2}$/.test(dateFromQuery)) {
-    const day = new Date(dateFromQuery + 'T00:00:00')
-    syncSlotForCalendarDay(day)
-    openCompactionFromLink.value = true
-    await applySelectedPlanningDate(day)
     await router.replace({ path: '/club/planning', query: {} })
   }
 })

@@ -3,6 +3,8 @@
 namespace Tests\Feature\Api;
 
 use App\Mail\ClubPlanningCompactionMail;
+use App\Mail\StudentEveReminderMail;
+use App\Mail\TeacherEveReminderMail;
 use App\Models\Club;
 use App\Models\ClubClosureDay;
 use App\Models\CourseType;
@@ -22,8 +24,13 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * Proposition de planning de la veille (Q593, Q594) : échanges de moniteurs à heure égale qui réduisent l'attente payée,
- * plafond de changements du club, application par le club avant les rappels de 21:30. Données fictives.
+ * Proposition de planning (Q593, Q594, demande du 12/12) : changements de moniteur à heure égale qui réduisent l'attente
+ * payée sans augmenter le coût total, plafond du club, validation changement par changement, impact financier, e-mail à
+ * chaque changement jusqu'au premier cours. Données fictives.
+ *
+ * Scénario de base : Alice 24 €/h (8 € le cours de 20 min) donne 09:00 et 09:40 ; Bruno 18 €/h (6 €) donne 09:20 et
+ * 10:00. Coût prévu : cours 28 € + attente 14 € (20 min chacun) = 42 € ; chiffre d'affaires 4 × 18 € = 72 €.
+ * Meilleur changement : le cours de 09:40 passe à Bruno → plus d'attente, cours 26 € : 16 € d'économie.
  */
 class PlanningCompactionTest extends TestCase
 {
@@ -66,29 +73,31 @@ class PlanningCompactionTest extends TestCase
     }
 
     #[Test]
-    public function propose_le_changement_de_moniteur_qui_supprime_l_attente_payee_sans_toucher_aux_horaires(): void
+    public function propose_le_changement_qui_supprime_l_attente_au_meilleur_cout_sans_toucher_aux_horaires(): void
     {
-        // Alice : 09:00 et 09:40 (20 min à 24 €/h = 8 €) ; Bruno : 09:20 et 10:00 (20 min à 18 €/h = 6 €).
-        // Un seul changement suffit à supprimer toute attente (09:40 passe à Bruno, ou 09:20 passe à Alice).
-        $this->scenario();
+        [$late] = $this->scenario();
 
         $r = app(PlanningCompactionService::class)->compute($this->club, self::DAY, 3);
 
         $this->assertSame(PlanningCompactionProposal::STATUS_PROPOSED, $r['status']);
-        $this->assertSame(40, $r['current']['minutes']);
-        $this->assertSame(14.0, $r['current']['amount']);
-        $this->assertSame(0, $r['proposed']['minutes']);
-        $this->assertCount(1, $r['changes'], 'un seul cours change : à attente égale, les autres gardent leur moniteur');
-        $moved = Lesson::findOrFail($r['changes'][0]['lesson_id']);
-        $this->assertSame((int) $moved->teacher_id, $r['changes'][0]['from_teacher_id']);
-        $this->assertNotSame($r['changes'][0]['from_teacher_id'], $r['changes'][0]['to_teacher_id']);
-        $this->assertSame($moved->start_time->format('Y-m-d H:i:s'), $r['changes'][0]['start_time'], 'l’horaire ne change pas');
+        $this->assertSame(72.0, $r['revenue_amount']);
+        $this->assertSame(40, $r['current']['wait_minutes']);
+        $this->assertSame(14.0, $r['current']['wait_amount']);
+        $this->assertSame(42.0, $r['current']['total_amount']);
+        $this->assertSame(0, $r['proposed']['wait_minutes']);
+        $this->assertSame(26.0, $r['proposed']['total_amount']);
+        $this->assertCount(1, $r['changes']);
+        $c = $r['changes'][0];
+        $this->assertSame($late->id, $c['lesson_id'], 'à attente égale, le cours va au moniteur le moins cher');
+        $this->assertSame($this->alice->id, $c['from_teacher_id']);
+        $this->assertSame($this->bruno->id, $c['to_teacher_id']);
+        $this->assertSame(1600, $c['group_saving_cents']);
+        $this->assertSame($late->start_time->format('Y-m-d H:i:s'), $c['start_time'], 'l’horaire ne change pas');
     }
 
     #[Test]
     public function respecte_le_plafond_de_changements_du_club(): void
     {
-        // Gain complet : 2 changements (09:40 et 10:00 passent à Bruno). Avec un plafond de 1 : au plus 1 changement.
         $this->scenario();
         $this->lesson('10:20', $this->bruno);
         $this->lesson('10:00', $this->alice);
@@ -96,6 +105,24 @@ class PlanningCompactionTest extends TestCase
         $service = app(PlanningCompactionService::class);
         $this->assertLessThanOrEqual(1, count($service->compute($this->club, self::DAY, 1)['changes']));
         $this->assertSame(PlanningCompactionProposal::STATUS_NO_GAIN, $service->compute($this->club, self::DAY, 0)['status']);
+    }
+
+    #[Test]
+    public function ne_propose_jamais_un_changement_qui_coute_plus_qu_il_n_economise(): void
+    {
+        // Bruno (18 €/h) attend 20 min (6 €) entre 10:00 et 10:20. La seule façon de supprimer cette attente : confier
+        // son cours d'une heure de 10:20 à Carla (60 €/h) : 6 € d'attente en moins, 42 € de cours en plus.
+        $carla = $this->makeTeacher('Carla Moniteur', 'carla@test.com', 60.00);
+        $other = CourseType::create(['name' => 'Autre', 'duration_minutes' => 20, 'price' => 18.00]);
+        $this->lesson('09:00', $this->bruno, null, 60);
+        $this->lesson('10:20', $this->bruno, null, 60);
+        $this->lesson('09:40', $carla);
+        $this->lesson('10:00', $carla, $other);
+
+        $r = app(PlanningCompactionService::class)->compute($this->club, self::DAY, 3);
+
+        $this->assertSame(PlanningCompactionProposal::STATUS_NO_GAIN, $r['status']);
+        $this->assertSame([], $r['changes']);
     }
 
     #[Test]
@@ -125,101 +152,213 @@ class PlanningCompactionTest extends TestCase
     }
 
     #[Test]
-    public function le_club_voit_puis_applique_la_proposition_et_chaque_changement_est_trace(): void
+    public function la_page_donne_l_impact_financier_et_chaque_changement_se_valide_seul(): void
     {
-        $this->scenario();
+        // Deux paires indépendantes (types de cours différents) : deux changements validables séparément.
+        [$late] = $this->scenario();
+        $other = CourseType::create(['name' => 'Autre', 'duration_minutes' => 20, 'price' => 18.00]);
+        $carla = $this->makeTeacher('Carla Moniteur', 'carla@test.com', 24.00);
+        $david = $this->makeTeacher('David Moniteur', 'david@test.com', 18.00);
+        $this->lesson('09:00', $carla, $other);
+        $this->lesson('09:20', $david, $other);
+        $late2 = $this->lesson('09:40', $carla, $other);
+        $this->lesson('10:00', $david, $other);
 
         $show = $this->getJson('/api/club/planning-proposals/'.self::DAY)->assertOk();
-        $this->assertSame('proposed', $show->json('data.status'));
-        $this->assertSame(14.0, (float) $show->json('data.gain_amount'));
-        $this->assertTrue($show->json('data.can_apply'));
-        $proposal = PlanningCompactionProposal::firstOrFail();
-        $change = $proposal->reassignments[0];
-        $late = Lesson::findOrFail($change['lesson_id']);
+        $this->assertSame(144.0, (float) $show->json('data.revenue_amount'));
+        $this->assertSame(84.0, (float) $show->json('data.current.total_amount'));
+        $this->assertSame(52.0, (float) $show->json('data.proposed.total_amount'));
+        $this->assertSame(32.0, (float) $show->json('data.saving_amount'));
+        $this->assertSame(60.0, (float) $show->json('data.current.margin_amount'));
+        $this->assertSame(92.0, (float) $show->json('data.proposed.margin_amount'));
+        $groups = collect($show->json('data.groups'))->keyBy(fn ($g) => $g['changes'][0]['lesson_id']);
+        $this->assertCount(2, $groups);
+        $this->assertSame(16.0, (float) $groups[$late->id]['saving']);
+        $this->assertTrue($groups[$late->id]['can_apply']);
+        $this->assertNotEmpty($show->json('data.teachers'));
 
-        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply')
-            ->assertOk()
-            ->assertJsonPath('data.status', 'applied');
+        $applied = $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$groups[$late->id]['id']]])
+            ->assertOk();
 
-        $this->assertSame($change['to_teacher_id'], (int) $late->fresh()->teacher_id);
-        $this->assertSame($change['start_time'], $late->fresh()->start_time->format('Y-m-d H:i:s'), 'l’horaire ne change pas');
+        $this->assertSame($this->bruno->id, (int) $late->fresh()->teacher_id);
+        $this->assertSame($carla->id, (int) $late2->fresh()->teacher_id, 'l’autre changement attend sa propre validation');
+        $this->assertSame(1, $applied->json('data.applied_count'));
+        $this->assertCount(1, $applied->json('data.groups'), 'proposition recalculée sur le planning à jour');
+        $this->assertSame($late2->id, $applied->json('data.groups.0.changes.0.lesson_id'));
+        $this->assertSame(68.0, (float) $applied->json('data.current.total_amount'), 'le changement validé est acquis');
+
         $log = LessonActionLog::where('lesson_id', $late->id)->where('action', LessonActionLog::ACTION_UPDATED)->latest('id')->first();
-        $this->assertNotNull($log);
-        $this->assertSame('planning_compaction', $log->meta['source'] ?? null);
-        $this->assertSame($change['from_teacher_id'], $log->meta['old_teacher_id'] ?? null);
-        $this->assertDatabaseHas('lesson_movement_histories', ['lesson_id' => $late->id, 'new_teacher_id' => $change['to_teacher_id']]);
+        $this->assertSame('planning_compaction', $log?->meta['source'] ?? null);
+        $this->assertSame($this->alice->id, $log->meta['old_teacher_id'] ?? null);
+        $this->assertDatabaseHas('lesson_movement_histories', ['lesson_id' => $late->id, 'new_teacher_id' => $this->bruno->id]);
     }
 
     #[Test]
-    public function refuse_d_appliquer_si_le_planning_a_change_depuis_la_proposition(): void
+    public function un_changement_refuse_n_est_plus_propose_ce_jour_la(): void
     {
-        $this->scenario();
+        [$late] = $this->scenario();
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
+
+        $res = $this->postJson('/api/club/planning-proposals/'.self::DAY.'/reject', ['group' => $group])->assertOk();
+
+        $this->assertSame($this->alice->id, (int) $late->fresh()->teacher_id);
+        $this->assertSame(1, $res->json('data.rejected_count'));
+        $lessons = collect($res->json('data.groups'))->flatMap(fn ($g) => array_column($g['changes'], 'lesson_id'));
+        $this->assertNotContains($late->id, $lessons->all());
         $this->getJson('/api/club/planning-proposals/'.self::DAY)->assertOk();
-        $late = Lesson::findOrFail(PlanningCompactionProposal::firstOrFail()->reassignments[0]['lesson_id']);
-        $before = (int) $late->teacher_id;
+        $this->assertSame([$late->id], PlanningCompactionProposal::firstOrFail()->rejected_lesson_ids);
+    }
+
+    #[Test]
+    public function refuse_de_valider_si_le_planning_a_change_depuis_l_affichage(): void
+    {
+        [$late] = $this->scenario();
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
 
         $late->forceFill(['start_time' => Carbon::parse(self::DAY.' 10:40'), 'end_time' => Carbon::parse(self::DAY.' 11:00')])->save();
 
-        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply')->assertStatus(409);
-        $this->assertSame($before, (int) $late->fresh()->teacher_id);
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$group]])->assertStatus(409);
+        $this->assertSame($this->alice->id, (int) $late->fresh()->teacher_id);
     }
 
     #[Test]
-    public function refuse_d_appliquer_apres_l_heure_limite_des_rappels(): void
+    public function un_cours_commence_ne_change_plus_de_moniteur(): void
     {
-        $this->scenario();
-        $this->getJson('/api/club/planning-proposals/'.self::DAY)->assertOk();
-        $before = Lesson::orderBy('id')->pluck('teacher_id')->all();
+        [$late] = $this->scenario();
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
 
-        Carbon::setTestNow(Carbon::parse('2026-11-13 21:40:00'));
+        Carbon::setTestNow(Carbon::parse(self::DAY.' 09:45'));
 
-        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply')->assertStatus(422);
-        $this->assertSame($before, Lesson::orderBy('id')->pluck('teacher_id')->all());
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$group]])->assertStatus(422);
+        $this->assertSame($this->alice->id, (int) $late->fresh()->teacher_id);
     }
 
     #[Test]
-    public function le_plafond_se_regle_depuis_la_proposition_et_zero_la_coupe(): void
+    public function valide_apres_les_rappels_de_la_veille_les_personnes_concernees_recoivent_la_modification(): void
+    {
+        Mail::fake();
+        $this->scenario();
+
+        // Avant 21:30 : les rappels du soir porteront déjà le bon moniteur, aucun e-mail de modification.
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$group]])->assertOk();
+        Mail::assertNothingSent();
+
+        // Après 21:30 : moniteurs (ancien et nouveau) et élève concerné reçoivent leur programme à jour.
+        // Retour au planning de départ, puis même validation à 22:00.
+        Lesson::query()->orderBy('id')->get()->each(function (Lesson $l, int $i) {
+            $l->forceFill(['teacher_id' => $i % 2 === 0 ? $this->alice->id : $this->bruno->id])->save();
+        });
+        PlanningCompactionProposal::query()->delete();
+        Carbon::setTestNow(Carbon::parse('2026-11-13 22:00:00'));
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$group]])
+            ->assertOk()
+            ->assertJsonPath('message', fn ($m) => str_contains((string) $m, 'programme à jour'));
+
+        Mail::assertSent(TeacherEveReminderMail::class, fn ($m) => $m->updated);
+        Mail::assertSent(TeacherEveReminderMail::class, 2);
+        Mail::assertSent(StudentEveReminderMail::class, 1);
+        Mail::assertSent(StudentEveReminderMail::class, fn ($m) => $m->updated);
+    }
+
+    #[Test]
+    public function le_plafond_se_regle_depuis_la_page_et_zero_coupe_les_propositions(): void
     {
         $this->scenario();
 
         $this->postJson('/api/club/planning-proposals/'.self::DAY.'/recompute', ['max_changes' => 0])
             ->assertOk()
             ->assertJsonPath('data.status', 'no_gain')
+            ->assertJsonPath('data.groups', [])
             ->assertJsonPath('max_changes', 0);
         $this->assertSame(0, (int) $this->club->fresh()->planning_compaction_max_changes);
     }
 
     #[Test]
-    public function un_autre_club_ne_voit_pas_la_proposition(): void
+    public function un_autre_club_ne_voit_ni_ne_valide_la_proposition(): void
     {
-        $this->scenario();
-        app(PlanningCompactionService::class)->propose($this->club, self::DAY);
+        [$late] = $this->scenario();
+        $group = $this->getJson('/api/club/planning-proposals/'.self::DAY)->json('data.groups.0.id');
 
         $this->actingAsClub();
 
-        $this->getJson('/api/club/planning-proposals/'.self::DAY)->assertOk()->assertJsonPath('data.status', 'no_gain');
-        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply')->assertStatus(422);
+        $this->getJson('/api/club/planning-proposals/'.self::DAY)->assertOk()
+            ->assertJsonPath('data.status', 'no_gain')
+            ->assertJsonPath('data.lessons_count', 0);
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/apply', ['groups' => [$group]])->assertStatus(409);
+        $this->postJson('/api/club/planning-proposals/'.self::DAY.'/reject', ['group' => $group])->assertStatus(409);
+        $this->assertSame($this->alice->id, (int) $late->fresh()->teacher_id);
     }
 
     #[Test]
-    public function la_commande_de_18h_envoie_la_proposition_aux_responsables_une_seule_fois(): void
+    public function un_email_a_chaque_changement_de_la_proposition_jusqu_au_premier_cours(): void
     {
         Mail::fake();
-        $this->scenario();
+        [$late] = $this->scenario();
 
+        // Avant 18:00 la veille : rien pour demain.
+        Carbon::setTestNow(Carbon::parse('2026-11-13 17:45:00'));
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertNothingSent();
+
+        Carbon::setTestNow(Carbon::parse(self::NOW));
         $this->artisan('planning:propose-compaction', ['--dry-run' => true])->assertSuccessful();
         Mail::assertNothingSent();
         $this->assertSame(0, PlanningCompactionProposal::count());
 
+        // 18:00 : premier e-mail ; 18:15 sans changement : rien.
         $this->artisan('planning:propose-compaction')->assertSuccessful();
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 1);
+        Mail::assertSent(ClubPlanningCompactionMail::class, fn ($m) => $m->kind === ClubPlanningCompactionMail::KIND_FIRST
+            && $m->revenueAmount === 72.0 && $m->currentCost === 42.0 && $m->proposedCost === 26.0);
+        $this->assertSame($this->alice->id, (int) $late->fresh()->teacher_id, 'rien n’est modifié sans validation');
+
+        // 19:30 : un cours s'ajoute et la proposition change → mise à jour.
+        Carbon::setTestNow(Carbon::parse('2026-11-13 19:30:00'));
+        $this->lesson('10:40', $this->alice);
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 2);
+        Mail::assertSent(ClubPlanningCompactionMail::class, fn ($m) => $m->kind === ClubPlanningCompactionMail::KIND_UPDATE);
+
+        // Le lendemain 07:00 : plus rien à gagner (cours annulés) → e-mail « plus de changement proposé ».
+        Carbon::setTestNow(Carbon::parse(self::DAY.' 07:00:00'));
+        Lesson::query()->where('teacher_id', $this->bruno->id)->update(['status' => 'cancelled']);
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 3);
+        Mail::assertSent(ClubPlanningCompactionMail::class, fn ($m) => $m->kind === ClubPlanningCompactionMail::KIND_WITHDRAWN);
+
+        // Après le premier cours : plus aucun e-mail, même si le planning change.
+        Lesson::query()->where('teacher_id', $this->bruno->id)->update(['status' => 'confirmed']);
+        Carbon::setTestNow(Carbon::parse(self::DAY.' 09:05:00'));
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 3);
+        $this->assertSame(3, PlanningCompactionProposal::firstOrFail()->mail_count);
+    }
+
+    #[Test]
+    public function le_contenu_de_l_email_donne_le_chiffre_d_affaires_le_cout_et_le_lien_de_validation(): void
+    {
+        $this->scenario();
+        config(['app.frontend_url' => 'https://exemple.test']);
+        Mail::fake();
+
         $this->artisan('planning:propose-compaction')->assertSuccessful();
 
-        Mail::assertSent(ClubPlanningCompactionMail::class, 1);
-        $proposal = PlanningCompactionProposal::where('club_id', $this->club->id)->first();
-        $this->assertNotNull($proposal->mailed_at);
-        $this->assertSame($this->alice->id, (int) Lesson::where('teacher_id', $this->alice->id)->value('teacher_id'), 'rien n’est modifié sans clic');
-        $this->assertSame(2, Lesson::where('teacher_id', $this->alice->id)->count());
-        $this->assertSame(2, Lesson::where('teacher_id', $this->bruno->id)->count());
+        Mail::assertSent(ClubPlanningCompactionMail::class, function (ClubPlanningCompactionMail $m) {
+            $html = $m->render();
+            $this->assertStringContainsString('16,00 € d’économie possible', $m->envelope()->subject);
+            $this->assertStringContainsString('72,00 € — inchangé', $html);
+            $this->assertStringContainsString('42,00 €', $html);
+            $this->assertStringContainsString('26,00 €', $html);
+            $this->assertStringContainsString('+16,00 €', $html);
+            $this->assertStringContainsString('https://exemple.test/club/proposition-planning?date='.self::DAY, $html);
+            $this->assertStringContainsString('Rien n’est modifié sans votre accord', $html);
+            $this->assertStringContainsString('avant le premier cours (09:00)', $html);
+
+            return true;
+        });
     }
 
     #[Test]
@@ -247,11 +386,12 @@ class PlanningCompactionTest extends TestCase
         // Mêmes minutes que la simulation de référence (calcul exact indépendant, 12/12/2026) ; montants arrondis au
         // centime par attente, comme la paie (7,67 € pour 20 min à 23 €/h), d'où 62,35 € et non 62,33 €.
         $this->assertSame(38, $r['lessons_count']);
-        $this->assertSame(160, $r['current']['minutes']);
-        $this->assertSame(62.35, $r['current']['amount']);
+        $this->assertSame(160, $r['current']['wait_minutes']);
+        $this->assertSame(62.35, $r['current']['wait_amount']);
         $this->assertSame(PlanningCompactionProposal::STATUS_PROPOSED, $r['status']);
-        $this->assertSame(100, $r['proposed']['minutes']);
-        $this->assertEqualsWithDelta(38.33, $r['proposed']['amount'], 0.05);
+        $this->assertSame(100, $r['proposed']['wait_minutes']);
+        $this->assertEqualsWithDelta(38.33, $r['proposed']['wait_amount'], 0.05);
+        $this->assertLessThan($r['current']['total_amount'], $r['proposed']['total_amount']);
         $this->assertLessThanOrEqual(3, count($r['changes']));
         $this->assertLessThan(20.0, $seconds, 'calcul trop lent pour la commande de 18:00');
         fwrite(STDERR, sprintf("\n[journée de 38 cours] %d changement(s), %.2f s\n", count($r['changes']), $seconds));
@@ -282,7 +422,7 @@ class PlanningCompactionTest extends TestCase
         return $teacher;
     }
 
-    private function lesson(string $time, Teacher $teacher, ?CourseType $type = null): Lesson
+    private function lesson(string $time, Teacher $teacher, ?CourseType $type = null, int $minutes = 20): Lesson
     {
         static $n = 0;
         $n++;
@@ -297,7 +437,7 @@ class PlanningCompactionTest extends TestCase
             'course_type_id' => ($type ?? $this->courseType)->id,
             'location_id' => $this->location->id,
             'start_time' => $begin,
-            'end_time' => $begin->copy()->addMinutes(20),
+            'end_time' => $begin->copy()->addMinutes($minutes),
             'status' => 'confirmed',
             'price' => 18.00,
         ]);

@@ -17,11 +17,15 @@
 <body>
     <div class="header">
         <p>{{ $clubName }}</p>
-        <h1>Rappel : cours de demain, {{ $dateLabel }}</h1>
+        <h1>{{ ($updated ?? false) ? 'Changement de moniteur' : 'Rappel : cours de demain' }}, {{ $dateLabel }}</h1>
     </div>
 
     <p>Bonjour{{ $recipient['name'] !== '' ? ' '.$recipient['name'] : '' }},</p>
-    <p>Nous vous rappelons {{ count($recipient['lessons']) > 1 ? 'les cours prévus' : 'le cours prévu' }} demain :</p>
+    @if ($updated ?? false)
+        <p><strong>L’horaire ne change pas</strong>, mais le club a confié le cours à un autre moniteur. Voici le programme à jour :</p>
+    @else
+        <p>Nous vous rappelons {{ count($recipient['lessons']) > 1 ? 'les cours prévus' : 'le cours prévu' }} demain :</p>
+    @endif
 
     @foreach ($recipient['lessons'] as $l)
         <div class="lesson">

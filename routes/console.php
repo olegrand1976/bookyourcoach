@@ -13,10 +13,10 @@ Schedule::command('volunteer:fetch-expense-limits')
     ->yearlyOn(1, 1, '06:00')
     ->timezone('Europe/Brussels')
     ->onSuccess(function () {
-        \Log::info('Plafonds de défraiement mis à jour automatiquement pour ' . now()->year);
+        \Log::info('Plafonds de défraiement mis à jour automatiquement pour '.now()->year);
     })
     ->onFailure(function () {
-        \Log::error('Échec de la mise à jour automatique des plafonds de défraiement pour ' . now()->year);
+        \Log::error('Échec de la mise à jour automatique des plafonds de défraiement pour '.now()->year);
     });
 
 // La génération des cours des séries est faite par recurring-slots:prolong (02:30), qui ne traite que les séries
@@ -111,10 +111,11 @@ Schedule::command('planning:check-consistency')
         \Log::error('Échec de la veille planning');
     });
 
-// Proposition de planning de la veille : échanges de moniteurs à heure égale qui réduisent l'attente payée
-// du lendemain, envoyés aux responsables du club ; appliqués seulement à leur clic, avant les rappels de 21:30.
+// Proposition de planning : changements de moniteur à heure égale qui réduisent le coût des moniteurs. Recalculée
+// toutes les 15 min ; e-mail aux responsables la veille à partir de 18:00 puis à chaque changement jusqu'au premier
+// cours ; validée changement par changement par le club sur sa page.
 Schedule::command('planning:propose-compaction')
-    ->dailyAt('18:00')
+    ->cron('*/15 6-22 * * *')
     ->timezone('Europe/Brussels')
     ->onFailure(function () {
         \Log::error('Échec de la proposition de planning');

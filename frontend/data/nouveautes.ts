@@ -11,11 +11,11 @@ export const NOUVEAUTES: VersionNouveautes[] = [
     changements: [
       {
         profil: 'club',
-        texte: 'Proposition de planning la veille au soir : à 18 h, vous recevez par e-mail les cours du lendemain qui pourraient changer de moniteur, à la même heure, pour réduire l’attente payée entre les cours. Aucun horaire d’élève ne change et rien n’est modifié sans votre accord : vous appliquez tout ou une partie depuis le planning, avant 21 h 25.',
+        texte: 'Proposition de planning : dès 18 h la veille, vous recevez par e-mail les cours qui pourraient changer de moniteur, à la même heure, pour payer moins d’attente entre les cours. L’e-mail donne l’effet sur la journée : chiffre d’affaires inchangé, coût des moniteurs avant et après, et l’économie de chaque changement. Un nouvel e-mail arrive si le planning change, jusqu’au premier cours.',
       },
       {
         profil: 'club',
-        texte: 'Vous choisissez le nombre maximum de cours qui peuvent changer de moniteur par jour (3 par défaut, 0 pour ne plus recevoir de proposition), directement dans la proposition.',
+        texte: 'Rien n’est modifié sans votre accord : sur la page de la proposition, vous validez ou refusez chaque changement séparément, jusqu’au début du cours. Si les rappels sont déjà partis, le moniteur et l’élève concernés reçoivent leur programme à jour. Vous y choisissez aussi le nombre maximum de cours changés par jour (3 par défaut, 0 pour ne plus rien recevoir).',
       },
     ],
   },

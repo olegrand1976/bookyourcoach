@@ -9,53 +9,58 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Proposition de planning de la veille : échanges de moniteurs à heure égale qui réduisent l'attente payée.
- * Rien n'est modifié tant qu'un responsable n'a pas cliqué sur « Appliquer » dans le planning.
+ * Proposition de planning : changements de moniteur à heure égale qui réduisent le coût des moniteurs.
+ * Envoyé la première fois (la veille à partir de 18:00), puis à chaque changement de la proposition jusqu'au premier
+ * cours du jour. Rien n'est modifié tant qu'un responsable n'a pas validé un changement sur la page de la proposition.
  */
 class ClubPlanningCompactionMail extends Mailable
 {
     use Queueable, SerializesModels;
 
+    public const KIND_FIRST = 'first';
+
+    public const KIND_UPDATE = 'update';
+
+    public const KIND_WITHDRAWN = 'withdrawn';
+
     /**
-     * @param  list<array<string, mixed>>  $rows  PlanningCompactionService::describe()
+     * @param  list<array{id: int, saving: float, rows: list<array<string, mixed>>}>  $groups
+     * @param  list<array<string, mixed>>  $teachers  PlanningCompactionService::describeTeachers()
      */
     public function __construct(
+        public string $kind,
         public string $clubName,
         public string $targetDateLabel,
-        public array $rows,
-        public float $currentAmount,
-        public float $proposedAmount,
-        public int $currentMinutes,
-        public int $proposedMinutes,
-        public string $deadlineLabel,
-        public ?string $planningUrl = null,
+        public array $groups,
+        public array $teachers,
+        public float $revenueAmount,
+        public float $currentCost,
+        public float $proposedCost,
+        public int $currentWaitMinutes,
+        public int $proposedWaitMinutes,
+        public string $firstLessonLabel,
+        public bool $remindersSent,
+        public ?string $pageUrl = null,
     ) {}
 
     public function envelope(): Envelope
     {
-        $gain = number_format($this->currentAmount - $this->proposedAmount, 2, ',', ' ');
+        $saving = number_format($this->currentCost - $this->proposedCost, 2, ',', ' ');
+        $subject = match ($this->kind) {
+            self::KIND_WITHDRAWN => sprintf('[BookYourCoach] Planning du %s : plus de changement proposé — %s',
+                $this->targetDateLabel, $this->clubName),
+            self::KIND_UPDATE => sprintf('[BookYourCoach] Mise à jour — planning du %s : %s € d’économie possible — %s',
+                $this->targetDateLabel, $saving, $this->clubName),
+            default => sprintf('[BookYourCoach] Planning du %s : %s € d’économie possible sur les moniteurs — %s',
+                $this->targetDateLabel, $saving, $this->clubName),
+        };
 
-        return new Envelope(
-            subject: sprintf('[BookYourCoach] Planning du %s — %s € d’attente en moins proposés — %s',
-                $this->targetDateLabel, $gain, $this->clubName),
-        );
+        return new Envelope(subject: $subject);
     }
 
     public function content(): Content
     {
-        return new Content(
-            view: 'emails.club-planning-compaction',
-            with: [
-                'clubName' => $this->clubName,
-                'targetDateLabel' => $this->targetDateLabel,
-                'rows' => $this->rows,
-                'currentAmount' => $this->currentAmount,
-                'proposedAmount' => $this->proposedAmount,
-                'currentMinutes' => $this->currentMinutes,
-                'proposedMinutes' => $this->proposedMinutes,
-                'deadlineLabel' => $this->deadlineLabel,
-                'planningUrl' => $this->planningUrl,
-            ],
-        );
+        // Les propriétés publiques ci-dessus sont transmises telles quelles à la vue (Mailable::buildViewData).
+        return new Content(view: 'emails.club-planning-compaction');
     }
 }
