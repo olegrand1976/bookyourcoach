@@ -194,4 +194,12 @@ return [
         'notify_email_max_lines' => (int) env('MAILBOX_NOTIFY_EMAIL_MAX_LINES', 20),
     ],
 
+    /*
+    | Proposition de planning de la veille (planning:propose-compaction, 18:00) : dernier moment pour l'appliquer,
+    | la veille du jour de cours, avant les rappels de 21:30 qui donnent le moniteur aux élèves et aux moniteurs.
+    */
+    'planning_compaction' => [
+        'apply_deadline' => env('PLANNING_COMPACTION_APPLY_DEADLINE', '21:25'),
+    ],
+
 ];

@@ -64,6 +64,11 @@ TASKS=(
   "consume-past-lessons|artisan,subscriptions:consume-past-lessons|5 * * * *|PAUSED"
   # Veille planning (e-mail aux responsables la veille) : en pause jusqu'à validation d'un --dry-run.
   "planning-consistency|artisan,planning:check-consistency|0 18 * * *|PAUSED"
+  # Proposition de planning de la veille (Q593, Q594) : e-mail aux responsables, appliquée seulement à leur clic.
+  # En pause jusqu'à validation d'un --dry-run :
+  #   gcloud run jobs execute bookyourcoach-cron-planning-compaction --region=europe-west9 \
+  #     --args=artisan,planning:propose-compaction,--dry-run --wait
+  "planning-compaction|artisan,planning:propose-compaction|0 18 * * *|PAUSED"
   # Rappels de la veille (e-mails moniteurs et élèves) : en pause jusqu'à validation d'un --dry-run.
   "eve-reminders|artisan,lessons:send-eve-reminders|30 21 * * *|PAUSED"
   # Boîte e-mail commune des clubs (messagerie miroir, lecture seule de la boîte) : toutes les 5 min

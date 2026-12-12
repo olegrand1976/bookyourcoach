@@ -71,6 +71,45 @@ gcloud run jobs execute bookyourcoach-cron-prolong --region=europe-west9 --wait 
 
 Toujours faire une sauvegarde avant `--apply` (`gcloud sql export sql …`).
 
+## Proposition de planning de la veille (18:00)
+
+Décisions Q593 et Q594 du 12/12/2026. But : réduire l'**attente payée** des moniteurs. La paie rémunère tout intervalle
+entre deux cours d'un même moniteur le même jour, au tarif horaire du moniteur, sans plafond
+(`CommissionCalculationService::applyInterLessonGapCompensation`). Contrainte : **aucun horaire d'élève ne change**.
+
+Le seul levier est donc d'échanger des cours entre moniteurs, à heure égale. Commande `planning:propose-compaction`
+(Cloud Run Job `bookyourcoach-cron-planning-compaction`, 18:00 Europe/Brussels) :
+
+- pour chaque club actif dont le plafond `clubs.planning_compaction_max_changes` est > 0 (3 par défaut), calcul exact
+  (`PlanningCompactionService`, programmation dynamique, sans IA ni service externe) :
+  - seulement les moniteurs déjà présents ce jour-là, et seulement sur un type de cours qu'ils donnent déjà ce jour-là ;
+  - jamais deux cours en même temps pour un moniteur ;
+  - au plus N cours changent de moniteur ; à attente égale, l'élève garde son moniteur ;
+  - rien un jour de congé ; journée trop grande (plus de 8 moniteurs ou 150 cours) : aucune proposition ;
+- s'il y a un gain : proposition enregistrée (`planning_compaction_proposals`) et e-mail aux responsables du club
+  (gain en euros, cours concernés, lien vers le planning) ; un seul e-mail par jour proposé (`--force` pour renvoyer).
+
+**Rien n'est modifié sans clic.** Dans le planning du club, un panneau montre la proposition du jour affiché ; il est
+calculé à la demande pour un jour à venir. Le responsable applique tout, ou seulement certains groupes : les
+changements qui touchent les mêmes moniteurs s'appliquent ensemble, sinon un moniteur aurait deux cours à la fois. Le
+panneau permet aussi de régler le plafond (0 = plus de proposition) et de recalculer.
+
+L'application est refusée :
+- après **21:25 la veille** (`PLANNING_COMPACTION_APPLY_DEADLINE`), pour que les rappels de 21:30 donnent le bon
+  moniteur ;
+- si un cours a changé depuis le calcul (HTTP 409) : il faut recalculer.
+
+Chaque changement est tracé dans l'historique du cours (`updated`, source `planning_compaction`, ancien moniteur) et dans
+les mouvements (`teacher_reassigned`). Le cours garde son abonnement et son prix ; la série récurrente garde son moniteur.
+
+```bash
+php artisan planning:propose-compaction --dry-run                 # demain, sans rien enregistrer ni envoyer
+php artisan planning:propose-compaction --date=2026-12-19 --club=11 --dry-run
+```
+
+Simulation sur le club pilote (12/12/2026, lecture seule) : 287 € → 138 € d'attente payée sur les 5 jours de cours
+suivants (−52 %), 545 € → 214 € sur octobre-novembre (−61 %), environ 2 cours changés par jour.
+
 ## Rappels de la veille au soir (21h30)
 
 Commande `lessons:send-eve-reminders` (Cloud Run Job `bookyourcoach-cron-eve-reminders`, 21:30 Europe/Brussels) :

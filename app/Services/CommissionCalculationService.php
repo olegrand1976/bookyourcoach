@@ -1088,8 +1088,19 @@ class CommissionCalculationService
             return null;
         }
 
-        if ($lesson->club_id) {
-            $clubTeacher = $teacher->clubs->firstWhere('id', (int) $lesson->club_id);
+        return $this->effectiveHourlyRateForTeacherInClub($teacher, $lesson->club_id ? (int) $lesson->club_id : null);
+    }
+
+    /**
+     * Tarif horaire effectif d'un enseignant dans un club (pivot club_teachers si > 0, sinon profil) : celui de la paie,
+     * repris par la proposition de planning de la veille pour chiffrer l'attente entre cours.
+     */
+    public function effectiveHourlyRateForTeacherInClub(\App\Models\Teacher $teacher, ?int $clubId): ?float
+    {
+        $teacher->loadMissing('clubs');
+
+        if ($clubId) {
+            $clubTeacher = $teacher->clubs->firstWhere('id', $clubId);
             $pivotRate = $clubTeacher?->pivot?->hourly_rate ?? null;
             if ($pivotRate !== null && (float) $pivotRate > 0.0) {
                 return round((float) $pivotRate, 2);

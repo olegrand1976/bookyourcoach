@@ -111,6 +111,15 @@ Schedule::command('planning:check-consistency')
         \Log::error('Échec de la veille planning');
     });
 
+// Proposition de planning de la veille : échanges de moniteurs à heure égale qui réduisent l'attente payée
+// du lendemain, envoyés aux responsables du club ; appliqués seulement à leur clic, avant les rappels de 21:30.
+Schedule::command('planning:propose-compaction')
+    ->dailyAt('18:00')
+    ->timezone('Europe/Brussels')
+    ->onFailure(function () {
+        \Log::error('Échec de la proposition de planning');
+    });
+
 // Rappels de la veille au soir : cours du lendemain aux moniteurs (alerte « ouverture » si seul au
 // premier horaire) et aux élèves (heure et moniteur).
 Schedule::command('lessons:send-eve-reminders')

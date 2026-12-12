@@ -4,6 +4,27 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.3.0] — 2026-12-12
+
+### Ajouté
+- **Proposition de planning de la veille** (PR_NUM, Q593, Q594) : chaque veille de jour de cours à 18:00,
+  `planning:propose-compaction` calcule pour chaque club les échanges de moniteurs **à heure égale** qui réduisent
+  l'attente payée entre cours (règle de la paie : `CommissionCalculationService::applyInterLessonGapCompensation`,
+  montant arrondi au centime par attente) et l'envoie aux responsables (`ClubPlanningCompactionMail`).
+  `PlanningCompactionService` : programmation dynamique exacte sur les heures de début (état = fin du dernier cours de
+  chaque moniteur), seulement les moniteurs déjà présents ce jour-là et sur un type de cours qu'ils donnent déjà ce
+  jour-là, jamais deux cours en même temps, au plus `clubs.planning_compaction_max_changes` cours changés (3 par
+  défaut, 0 = désactivé), à attente égale l'élève garde son moniteur ; journée trop grande → aucune proposition.
+  Rien n'est modifié sans le clic d'un responsable : panneau dans le planning du club
+  (`PlanningCompactionPanel.vue`, lien du mail `?date=…&proposition=1`), `GET|POST /club/planning-proposals/{date}`
+  (`/recompute` avec le plafond, `/apply` avec les groupes de changements liés). Application refusée après 21:25 la
+  veille (`PLANNING_COMPACTION_APPLY_DEADLINE`, avant les rappels de 21:30) ou si le planning a changé (409) ;
+  chaque changement est tracé (`lesson_action_logs` `updated`, source `planning_compaction` ;
+  `lesson_movement_histories` `teacher_reassigned`). Table `planning_compaction_proposals`.
+  `CommissionCalculationService::effectiveHourlyRateForTeacherInClub` rendu public (même calcul).
+  Simulation sur le club pilote (12/12) : attente payée −52 % sur les 5 jours de cours suivants, −61 % sur
+  octobre-novembre, ~2 cours changés par jour. Déclencheur `bookyourcoach-cron-planning-compaction` (18:00) créé en pause.
+
 ## [2.2.1] — 2026-12-11
 
 ### Corrigé

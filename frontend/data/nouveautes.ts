@@ -6,6 +6,20 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-12',
+    changements: [
+      {
+        profil: 'club',
+        texte: 'Proposition de planning la veille au soir : à 18 h, vous recevez par e-mail les cours du lendemain qui pourraient changer de moniteur, à la même heure, pour réduire l’attente payée entre les cours. Aucun horaire d’élève ne change et rien n’est modifié sans votre accord : vous appliquez tout ou une partie depuis le planning, avant 21 h 25.',
+      },
+      {
+        profil: 'club',
+        texte: 'Vous choisissez le nombre maximum de cours qui peuvent changer de moniteur par jour (3 par défaut, 0 pour ne plus recevoir de proposition), directement dans la proposition.',
+      },
+    ],
+  },
+  {
     version: '2.2.1',
     date: '2026-12-11',
     changements: [
