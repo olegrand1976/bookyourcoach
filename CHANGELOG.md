@@ -7,7 +7,7 @@ simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtr
 ## [2.3.0] — 2026-12-12
 
 ### Ajouté
-- **Proposition de planning de la veille** (PR_NUM, Q593, Q594) : chaque veille de jour de cours à 18:00,
+- **Proposition de planning de la veille** (#67, Q593, Q594) : chaque veille de jour de cours à 18:00,
   `planning:propose-compaction` calcule pour chaque club les échanges de moniteurs **à heure égale** qui réduisent
   l'attente payée entre cours (règle de la paie : `CommissionCalculationService::applyInterLessonGapCompensation`,
   montant arrondi au centime par attente) et l'envoie aux responsables (`ClubPlanningCompactionMail`).
