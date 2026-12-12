@@ -212,6 +212,26 @@ class PlanningCompactionService
     }
 
     /**
+     * Empreinte du planning du jour (cours, moniteurs, horaires, statuts, réglages du club) : tant qu'elle ne change
+     * pas, la proposition ne peut pas changer et le calcul n'est pas refait. Une seule requête, sans calcul.
+     *
+     * @param  list<int>  $rejectedLessonIds
+     */
+    public function planningFingerprint(Club $club, string $ymd, array $rejectedLessonIds = []): string
+    {
+        $parts = $this->lessonsForDay($club, $ymd)->map(fn (Lesson $l) => implode('|', [
+            $l->id, $l->teacher_id, $l->course_type_id, $l->status,
+            Carbon::parse($l->start_time)->format('Y-m-d H:i'), Carbon::parse($l->end_time)->format('Y-m-d H:i'),
+        ]))->all();
+        $rejected = array_map('intval', $rejectedLessonIds);
+        sort($rejected);
+        $parts[] = 'max='.(int) ($club->planning_compaction_max_changes ?? 3);
+        $parts[] = 'refus='.implode(',', $rejected);
+
+        return sha1(implode(';', $parts));
+    }
+
+    /**
      * Empreinte des changements en attente : un nouveau mail n'est envoyé que si elle change.
      */
     public function fingerprint(PlanningCompactionProposal $proposal): string
@@ -332,11 +352,14 @@ class PlanningCompactionService
     public function refreshSeenByClub(PlanningCompactionProposal $proposal): PlanningCompactionProposal
     {
         $club = Club::findOrFail($proposal->club_id);
-        $fresh = $this->propose($club, $proposal->lesson_date->format('Y-m-d'));
+        $ymd = $proposal->lesson_date->format('Y-m-d');
+        $fresh = $this->propose($club, $ymd);
         if ($fresh->mailed_fingerprint !== null) {
             $fresh->mailed_fingerprint = $this->fingerprint($fresh);
-            $fresh->save();
         }
+        // Planning contrôlé à l'instant : le passage suivant ne recalcule que s'il change encore.
+        $fresh->checked_planning_fingerprint = $this->planningFingerprint($club, $ymd, $fresh->rejected_lesson_ids ?? []);
+        $fresh->save();
 
         return $fresh;
     }

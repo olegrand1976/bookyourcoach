@@ -351,6 +351,69 @@ class PlanningCompactionTest extends TestCase
     }
 
     #[Test]
+    public function recapitulatif_chaque_soir_puis_controle_seulement_si_le_planning_change(): void
+    {
+        Mail::fake();
+        config(['app.frontend_url' => 'https://exemple.test']);
+        // Rien à gagner : Alice enchaîne ses deux cours, Bruno aussi.
+        $this->lesson('09:00', $this->alice);
+        $this->lesson('09:20', $this->alice);
+        $this->lesson('10:00', $this->bruno);
+        $this->lesson('10:20', $this->bruno);
+
+        // 18:00 : récapitulatif « aucun changement à proposer », avec l'attente actuelle.
+        Carbon::setTestNow(Carbon::parse(self::NOW));
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 1);
+        Mail::assertSent(ClubPlanningCompactionMail::class, function (ClubPlanningCompactionMail $m) {
+            $this->assertSame(ClubPlanningCompactionMail::KIND_NONE, $m->kind);
+            $this->assertStringContainsString('aucun changement à proposer', $m->envelope()->subject);
+            $html = $m->render();
+            $this->assertStringContainsString('aucun changement de moniteur', $html);
+            $this->assertStringContainsString('4 cours', $html);
+            $this->assertStringContainsString('Récapitulatif du planning', $html);
+
+            return true;
+        });
+        $proposal = PlanningCompactionProposal::firstOrFail();
+        $this->assertNotNull($proposal->recap_sent_at);
+        $this->assertSame('', $proposal->mailed_fingerprint);
+        $computedAt = $proposal->computed_at->toDateTimeString();
+
+        // 18:15 et 20:00, planning inchangé : aucun calcul, aucun e-mail.
+        foreach (['2026-11-13 18:15:00', '2026-11-13 20:00:00'] as $t) {
+            Carbon::setTestNow(Carbon::parse($t));
+            $this->artisan('planning:propose-compaction')->assertSuccessful();
+        }
+        Mail::assertSent(ClubPlanningCompactionMail::class, 1);
+        $this->assertSame($computedAt, $proposal->fresh()->computed_at->toDateTimeString(), 'pas de recalcul');
+
+        // 20:15 : un cours s'ajoute sans rien changer à la proposition → recalcul, pas d'e-mail.
+        Carbon::setTestNow(Carbon::parse('2026-11-13 20:15:00'));
+        $this->lesson('10:40', $this->bruno);
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 1);
+        $this->assertSame('2026-11-13 20:15:00', $proposal->fresh()->computed_at->toDateTimeString(), 'recalculé');
+
+        // 20:30 : un cours d'Alice à 11:00 crée une attente qu'un changement supprime → e-mail de proposition.
+        Carbon::setTestNow(Carbon::parse('2026-11-13 20:30:00'));
+        $this->lesson('11:00', $this->alice);
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 2);
+        Mail::assertSent(ClubPlanningCompactionMail::class, fn ($m) => $m->kind === ClubPlanningCompactionMail::KIND_FIRST);
+        $this->assertSame(2, $proposal->fresh()->mail_count);
+
+        // Le récapitulatif ne part qu'une fois par jour : 21:00, planning inchangé → rien.
+        Carbon::setTestNow(Carbon::parse('2026-11-13 21:00:00'));
+        $this->artisan('planning:propose-compaction')->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 2);
+
+        // --force : recalcul et renvoi même sans changement.
+        $this->artisan('planning:propose-compaction', ['--force' => true])->assertSuccessful();
+        Mail::assertSent(ClubPlanningCompactionMail::class, 3);
+    }
+
+    #[Test]
     public function le_contenu_de_l_email_donne_l_attente_en_moins_le_chiffre_d_affaires_et_le_lien_de_validation(): void
     {
         $this->scenario();

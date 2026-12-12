@@ -10,8 +10,9 @@ use Illuminate\Queue\SerializesModels;
 
 /**
  * Proposition de planning : changements de moniteur à heure égale qui réduisent l'attente payée entre les cours.
- * Envoyé la première fois (la veille à partir de 18:00), puis à chaque changement de la proposition jusqu'au premier
- * cours du jour. Rien n'est modifié tant qu'un responsable n'a pas validé un changement sur la page de la proposition.
+ * Récapitulatif chaque soir à partir de 18:00 pour le lendemain (KIND_NONE s'il n'y a rien à proposer), puis à chaque
+ * changement de la proposition jusqu'au premier cours du jour. Rien n'est modifié tant qu'un responsable n'a pas
+ * validé un changement sur la page de la proposition.
  */
 class ClubPlanningCompactionMail extends Mailable
 {
@@ -22,6 +23,9 @@ class ClubPlanningCompactionMail extends Mailable
     public const KIND_UPDATE = 'update';
 
     public const KIND_WITHDRAWN = 'withdrawn';
+
+    /** Récapitulatif du soir sans changement à proposer. */
+    public const KIND_NONE = 'none';
 
     /**
      * @param  list<array{id: int, minutes: int, saving: float, rows: list<array<string, mixed>>}>  $groups
@@ -41,12 +45,16 @@ class ClubPlanningCompactionMail extends Mailable
         public string $firstLessonLabel,
         public bool $remindersSent,
         public ?string $pageUrl = null,
+        public int $lessonsCount = 0,
+        public bool $tooComplex = false,
     ) {}
 
     public function envelope(): Envelope
     {
         $minutes = self::duration(max(0, $this->currentWaitMinutes - $this->proposedWaitMinutes));
         $subject = match ($this->kind) {
+            self::KIND_NONE => sprintf('[BookYourCoach] Planning du %s : aucun changement à proposer — %s',
+                $this->targetDateLabel, $this->clubName),
             self::KIND_WITHDRAWN => sprintf('[BookYourCoach] Planning du %s : plus de changement proposé — %s',
                 $this->targetDateLabel, $this->clubName),
             self::KIND_UPDATE => sprintf('[BookYourCoach] Mise à jour — planning du %s : %s d’attente payée en moins — %s',

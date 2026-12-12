@@ -71,7 +71,7 @@ gcloud run jobs execute bookyourcoach-cron-prolong --region=europe-west9 --wait 
 
 Toujours faire une sauvegarde avant `--apply` (`gcloud sql export sql …`).
 
-## Proposition de planning (la veille dès 18:00, puis à chaque changement)
+## Proposition de planning (récapitulatif chaque soir dès 18:00, puis à chaque changement)
 
 Décisions Q593 et Q594 du 12/12/2026, complétées le 12/12 (validation un par un, impact financier, e-mail à chaque
 changement). But : réduire l'**attente payée** des moniteurs. La paie rémunère tout intervalle entre deux cours d'un même
@@ -100,11 +100,20 @@ plafond (0 = plus de proposition). Validation possible jusqu'au début du cours 
 depuis l'affichage (HTTP 409, la page se recharge).
 
 **E-mails aux responsables** : commande `planning:propose-compaction` toutes les 15 min de 6 h à 22 h 45
-(Cloud Run Job `bookyourcoach-cron-planning-compaction`). Pour demain dès 18:00 la veille, et pour aujourd'hui jusqu'au
-premier cours : un e-mail la première fois qu'un changement fait économiser, puis un nouvel e-mail **à chaque fois que la
-proposition change** (cours ajouté, annulé, déplacé…), et un dernier « plus de changement proposé » si elle disparaît.
-Rien après le premier cours du jour. Les décisions prises sur la page ne déclenchent pas d'e-mail (le responsable voit
-déjà la proposition à jour). Empreinte des changements proposés : `planning_compaction_proposals.mailed_fingerprint`.
+(Cloud Run Job `bookyourcoach-cron-planning-compaction`).
+- **Récapitulatif du soir** (2.4.0, demande du 12/12) : chaque soir dès 18:00, un e-mail pour le lendemain, **même s'il
+  n'y a rien à proposer** (« aucun changement à proposer », avec le nombre de cours, l'attente payée et le coût actuels) ;
+  une fois par jour (`recap_sent_at`). Pas d'e-mail pour un jour sans cours.
+- **Ensuite, contrôle seulement si le planning a changé** : à chaque passage (demain après le récapitulatif, aujourd'hui
+  jusqu'au premier cours), une empreinte du planning (cours, moniteurs, horaires, statuts, type de cours, plafond de
+  changements, refus du club ; une requête) est comparée à celle du dernier contrôle
+  (`checked_planning_fingerprint`). Identique : ni calcul ni e-mail. Différente : la proposition est recalculée, et un
+  e-mail ne part que si **la proposition elle-même** a changé (nouvelle proposition, mise à jour, « plus de changement
+  proposé »). Un envoi en échec efface l'empreinte : le passage suivant recalcule et réessaie. `--force` recalcule et
+  renvoie.
+- Rien après le premier cours du jour. Les décisions prises sur la page ne déclenchent pas d'e-mail (le responsable voit
+  déjà la proposition à jour, et l'empreinte du planning est mise à jour). Empreinte des changements proposés :
+  `planning_compaction_proposals.mailed_fingerprint`.
 
 **Rappels déjà partis** : un changement validé après 21:30 la veille (`PLANNING_COMPACTION_EVE_REMINDERS_AT`) envoie
 aussitôt aux moniteurs concernés (ancien et nouveau) et aux élèves du cours leur programme à jour, marqué « Modification ».

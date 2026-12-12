@@ -39,6 +39,8 @@ class PlanningCompactionProposal extends Model
         'mailed_fingerprint',
         'mail_count',
         'mailed_at',
+        'recap_sent_at',
+        'checked_planning_fingerprint',
         'applied_at',
         'applied_by_user_id',
     ];
@@ -61,6 +63,7 @@ class PlanningCompactionProposal extends Model
         'computed_at' => 'datetime',
         'mail_count' => 'integer',
         'mailed_at' => 'datetime',
+        'recap_sent_at' => 'datetime',
         'applied_at' => 'datetime',
     ];
 

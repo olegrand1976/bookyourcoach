@@ -13,11 +13,17 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Proposition de planning (toutes les 15 min) : pour chaque club, recalcule sur le planning actuel les changements de
- * moniteur à heure égale qui réduisent l'attente payée entre deux cours (en minutes, sans regarder les tarifs), pour demain (à partir de 18:00 la veille) et pour
- * aujourd'hui (jusqu'au premier cours). Un e-mail part aux responsables la première fois, puis à chaque fois que la
- * proposition change ; plus rien après le premier cours du jour. Rien n'est modifié : le club valide changement par
- * changement sur la page de la proposition.
+ * Proposition de planning (toutes les 15 min) : changements de moniteur à heure égale qui réduisent l'attente payée
+ * entre deux cours (en minutes, sans regarder les tarifs), pour demain (à partir de 18:00 la veille) et pour
+ * aujourd'hui (jusqu'au premier cours).
+ *
+ * - Récapitulatif du soir : chaque soir à partir de 18:00, un e-mail pour le lendemain, même s'il n'y a rien à
+ *   proposer (« aucun changement », avec l'attente actuelle).
+ * - Ensuite, le calcul n'est refait que si le planning du jour a changé depuis le dernier contrôle (empreinte du
+ *   planning, une requête) ; un e-mail ne part que si la proposition elle-même a changé. Plus rien après le premier
+ *   cours du jour.
+ *
+ * Rien n'est modifié : le club valide changement par changement sur la page de la proposition.
  */
 class ProposePlanningCompactionCommand extends Command
 {
@@ -25,9 +31,9 @@ class ProposePlanningCompactionCommand extends Command
                             {--club= : Limiter à un club_id}
                             {--date= : Jour proposé (Y-m-d) ; défaut = aujourd’hui et demain}
                             {--dry-run : Calculer et afficher sans enregistrer ni envoyer}
-                            {--force : Renvoyer l’e-mail même si la proposition n’a pas changé}';
+                            {--force : Recalculer et renvoyer l’e-mail même si rien n’a changé}';
 
-    protected $description = 'Proposition de planning : moins d’attente payée entre les cours sans changer les horaires des élèves, e-mail à chaque changement.';
+    protected $description = 'Proposition de planning : récapitulatif chaque soir, puis recalcul et e-mail seulement quand le planning change.';
 
     public function __construct(private readonly PlanningCompactionService $service)
     {
@@ -48,6 +54,8 @@ class ProposePlanningCompactionCommand extends Command
             }
         }
         $dryRun = (bool) $this->option('dry-run');
+        $tomorrow = $now->copy()->addDay()->toDateString();
+        $recapTime = $now->format('H:i') >= $sendFrom;
 
         $clubs = Club::query()->where('is_active', true)
             ->where('planning_compaction_max_changes', '>', 0)
@@ -66,7 +74,7 @@ class ProposePlanningCompactionCommand extends Command
 
                     continue;
                 }
-                $sent += (int) $this->process($club, $ymd, $first);
+                $sent += (int) $this->process($club, $ymd, $first, $recapTime && $ymd === $tomorrow);
             }
         }
 
@@ -75,23 +83,40 @@ class ProposePlanningCompactionCommand extends Command
         return self::SUCCESS;
     }
 
-    private function process(Club $club, string $ymd, Carbon $first): bool
+    private function process(Club $club, string $ymd, Carbon $first, bool $recapTime): bool
     {
+        $force = (bool) $this->option('force');
+        $existing = PlanningCompactionProposal::query()
+            ->where('club_id', $club->id)->whereDate('lesson_date', $ymd)->first();
+        $planning = $this->service->planningFingerprint($club, $ymd, $existing?->rejected_lesson_ids ?? []);
+        $recapDue = $recapTime && $existing?->recap_sent_at === null;
+
+        if (! $force && ! $recapDue && $existing?->checked_planning_fingerprint === $planning) {
+            return false; // planning inchangé depuis le dernier contrôle : pas de calcul
+        }
+
         $proposal = $this->service->propose($club, $ymd);
+        $proposal->checked_planning_fingerprint = $planning;
+        $proposal->save();
         $fingerprint = $this->service->fingerprint($proposal);
         $previous = $proposal->mailed_fingerprint;
 
-        if (! $this->option('force') && $previous === $fingerprint) {
-            return false; // rien de nouveau depuis le dernier e-mail
+        if ($recapDue) {
+            // Récapitulatif du soir : toujours un e-mail, même sans rien à proposer.
+            $kind = $fingerprint === '' ? ClubPlanningCompactionMail::KIND_NONE : ClubPlanningCompactionMail::KIND_FIRST;
+        } else {
+            if (! $force && $previous === $fingerprint) {
+                return false; // la proposition n'a pas changé : pas d'e-mail
+            }
+            if ($fingerprint === '' && ($previous === null || $previous === '')) {
+                return false; // toujours rien à proposer : pas d'e-mail
+            }
+            $kind = match (true) {
+                $fingerprint === '' => ClubPlanningCompactionMail::KIND_WITHDRAWN,
+                $previous === null || $previous === '' => ClubPlanningCompactionMail::KIND_FIRST,
+                default => ClubPlanningCompactionMail::KIND_UPDATE,
+            };
         }
-        if ($fingerprint === '' && ($previous === null || $previous === '')) {
-            return false; // jamais rien proposé : pas d'e-mail
-        }
-        $kind = match (true) {
-            $fingerprint === '' => ClubPlanningCompactionMail::KIND_WITHDRAWN,
-            $previous === null || $previous === '' => ClubPlanningCompactionMail::KIND_FIRST,
-            default => ClubPlanningCompactionMail::KIND_UPDATE,
-        };
 
         $recipients = $club->stakeholderUsersNotifiableByMail();
         if ($recipients->isEmpty()) {
@@ -116,6 +141,8 @@ class ProposePlanningCompactionCommand extends Command
             firstLessonLabel: $first->copy()->timezone($tz)->format('H:i'),
             remindersSent: $this->service->remindersAlreadySent($ymd),
             pageUrl: $frontend !== '' ? $frontend.'/club/proposition-planning?date='.$ymd : null,
+            lessonsCount: (int) $proposal->lessons_count,
+            tooComplex: $proposal->status === PlanningCompactionProposal::STATUS_TOO_COMPLEX,
         );
         $to = $recipients->first();
         $cc = $recipients->slice(1)->pluck('email')->filter()->values()->all();
@@ -123,6 +150,9 @@ class ProposePlanningCompactionCommand extends Command
             Mail::to($to->email)->cc($cc)->send($mail);
         } catch (\Throwable $e) {
             Log::error('Proposition de planning : envoi impossible', ['club_id' => $club->id, 'error' => $e->getMessage()]);
+            // Pas d'e-mail parti : le prochain passage doit recalculer et réessayer, même si le planning ne change pas.
+            $proposal->checked_planning_fingerprint = null;
+            $proposal->save();
 
             return false;
         }
@@ -130,6 +160,9 @@ class ProposePlanningCompactionCommand extends Command
         $proposal->mailed_fingerprint = $fingerprint;
         $proposal->mail_count = (int) $proposal->mail_count + 1;
         $proposal->mailed_at = now();
+        if ($recapDue) {
+            $proposal->recap_sent_at = now();
+        }
         $proposal->save();
         Log::info('Proposition de planning envoyée', [
             'club_id' => $club->id, 'date' => $ymd, 'proposal_id' => $proposal->id, 'kind' => $kind,
