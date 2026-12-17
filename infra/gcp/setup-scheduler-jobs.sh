@@ -128,7 +128,7 @@ for task in "${TASKS[@]}"; do
     --command=php
     --args="$args"
     --service-account="$SA_EMAIL"
-    --clear-vpc-connector --network=default --subnet=default
+    --network=default --subnet=default
     --vpc-egress=private-ranges-only
     --set-cloudsql-instances="$CLOUDSQL_INSTANCE"
     --env-vars-file="$WORK_DIR/env.yaml"

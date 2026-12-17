@@ -172,7 +172,7 @@ steps:
           --region="${_RUN_REGION}" --project="$PROJECT_ID"
           --command=php --args="artisan,migrate,--force"
           --service-account="${_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com"
-          --clear-vpc-connector --network=default --subnet=default
+          --network=default --subnet=default
           --vpc-egress=private-ranges-only
           --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}"
           --env-vars-file="$$ENV_FILE"
