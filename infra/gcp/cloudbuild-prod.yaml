@@ -3,7 +3,6 @@ substitutions:
   _RUN_REGION: europe-west9
   _AR_REPO: bookyourcoach
   _SERVICE_ACCOUNT: bookyourcoach-run
-  _VPC_CONNECTOR: premedica-connector
   _CLOUDSQL_INSTANCE: premedica-prod-2025:europe-west9:ll-it-mysql
   _DB_SECRET: bookyourcoach-database-url
   _API_SERVICE: bookyourcoach-api-prod
@@ -69,7 +68,6 @@ steps:
         set -euo pipefail
         IMAGE="${_AR_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/api:$BUILD_ID"
         SA="${_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com"
-        CONNECTOR="projects/$PROJECT_ID/locations/${_RUN_REGION}/connectors/${_VPC_CONNECTOR}"
         WEB_HOST="${_WEB_PUBLIC_URL}"
         WEB_HOST="$${WEB_HOST#https://}"
         . /workspace/build-info.env
@@ -120,7 +118,7 @@ steps:
           --service-account="$$SA" --allow-unauthenticated --port=8080 \
           --memory=512Mi --cpu=1 --min-instances=0 --cpu-boost --max-instances=5 --timeout=300 \
           --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}" \
-          --vpc-connector="$$CONNECTOR" --vpc-egress=private-ranges-only \
+          --clear-vpc-connector --network=default --subnet=default --vpc-egress=private-ranges-only \
           --env-vars-file="$$ENV_FILE" \
           --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest,REDIS_HOST=premedica-redis-host:latest,MAIL_PASSWORD=bookyourcoach-mail-password-prod:latest,GOOGLE_CALENDAR_CLIENT_SECRET=bookyourcoach-google-client-secret-prod:latest" \
           --quiet
@@ -174,7 +172,7 @@ steps:
           --region="${_RUN_REGION}" --project="$PROJECT_ID"
           --command=php --args="artisan,migrate,--force"
           --service-account="${_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com"
-          --vpc-connector="projects/$PROJECT_ID/locations/${_RUN_REGION}/connectors/${_VPC_CONNECTOR}"
+          --clear-vpc-connector --network=default --subnet=default
           --vpc-egress=private-ranges-only
           --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}"
           --env-vars-file="$$ENV_FILE"

@@ -262,7 +262,7 @@ jobs:
           --command="php"
           --args="artisan,migrate,--force"
           --service-account="bookyourcoach-run@${{ env.GCP_PROJECT }}.iam.gserviceaccount.com"
-          --vpc-connector="projects/${{ env.GCP_PROJECT }}/locations/${{ env.GCP_REGION }}/connectors/premedica-connector"
+          --clear-vpc-connector --network=default --subnet=default
           --vpc-egress=private-ranges-only
           --set-cloudsql-instances="${{ env.GCP_PROJECT }}:${{ env.GCP_REGION }}:ll-it-mysql"
           --env-vars-file="$ENV_FILE"

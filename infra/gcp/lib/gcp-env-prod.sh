@@ -3,7 +3,6 @@
 GCP_PROJECT_ID="${GCP_PROJECT_ID:-premedica-prod-2025}"
 GCP_RUN_REGION="${GCP_RUN_REGION:-europe-west9}"
 GCP_AR_REGION="${GCP_AR_REGION:-europe-west1}"
-VPC_CONNECTOR="${VPC_CONNECTOR:-premedica-connector}"
 
 AR_REPO="${AR_REPO:-bookyourcoach}"
 SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-bookyourcoach-run}"
@@ -27,6 +26,3 @@ LB_IP="${LB_IP:-34.54.99.89}"
 
 REDIS_SECRET="${REDIS_SECRET:-bookyourcoach-redis-url}"
 
-connector_path() {
-  echo "projects/${GCP_PROJECT_ID}/locations/${GCP_RUN_REGION}/connectors/${VPC_CONNECTOR}"
-}
