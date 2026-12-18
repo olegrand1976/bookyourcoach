@@ -18,7 +18,9 @@ CONNECTION="${CLOUDBUILD_CONNECTION:-github-olegrand1976}"
 REPO_NAME="${CLOUDBUILD_REPO:-bookyourcoach}"
 REMOTE_URI="${REMOTE_URI:-https://github.com/olegrand1976/bookyourcoach.git}"
 TRIGGER="${CLOUDBUILD_TRIGGER:-bookyourcoach-prod-main}"
-BUILD_SA="${CLOUDBUILD_SA:-$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')-compute@developer.gserviceaccount.com}"
+# Compte de build dédié (S1, revue GCP 17/12) : plus le compte Compute par défaut (rôle Editor). Journaux : Cloud
+# Logging (options.logging: CLOUD_LOGGING_ONLY dans cloudbuild-prod.yaml), aucun bucket requis pour le déclencheur.
+BUILD_SA="${CLOUDBUILD_SA:-build-byc@${PROJECT}.iam.gserviceaccount.com}"
 
 DRY=""
 [[ "${1:-}" == "--dry-run" ]] && DRY="echo [dry-run]"

@@ -44,6 +44,8 @@ Phase ultérieure : Neo4j Aura Free ou VM dédiée — activer `NEO4J_ENABLED=tr
 gcloud builds list --region=europe-west1 --filter='status=PENDING'   # build en attente après un push
 gcloud builds approve <BUILD_ID> --region=europe-west1               # feu vert prod
 gcloud builds submit --config=infra/gcp/cloudbuild-prod.yaml \
+  --service-account=projects/premedica-prod-2025/serviceAccounts/build-byc@premedica-prod-2025.iam.gserviceaccount.com \
+  --gcs-log-dir=gs://premedica-prod-2025-build-journaux/byc \
   --substitutions=_APP_COMMIT=$(git rev-parse --short HEAD)  # déploiement manuel depuis la copie locale (commit affiché)
 ./infra/gcp/setup-prod-custom-domain.sh
 ./infra/gcp/print-ovh-dns-prod.sh
