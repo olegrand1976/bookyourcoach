@@ -111,6 +111,20 @@ question qui attend une décision ou une action d'une personne (métier, techniq
 fusion refusée…) passe par le portail des questions. **Jamais** dans la passation (refusé), une issue, un mail, le texte
 libre d'une PR ou une spec seule.
 
+- **Avant de poser** (règle d'Olivier, 12/12/2026 : « on ne devrait pas avoir 2 mêmes questions, une analyse
+  préalable devrait toujours être effectuée ») : relire les questions ouvertes du projet (`question lire --projet <p>`,
+  ou le portail) et vérifier l'état réel (PR fusionnée ? déjà fait ? une autre session l'a-t-elle posée ?) ; **une
+  question par décision**. Le portail refuse un doublon (« Doublon de Qn ») ; `question poser` affiche les titres
+  proches et bloque sans `--nouvelle`. Une question qui en remplace une autre (tête de PR changée, reformulation) se
+  pose avec `--suite-de Qn` (`"suite_de"` dans un bloc) ; devenue sans objet : `question annuler Qn --motif "…"` aussitôt.
+- **Écrire lisible** (10/12/2026) : titre = la décision demandée, en une phrase ; contexte = 3 à 6 lignes en langage
+  clair (le constat, ce que la réponse change) ; puis une ligne `---` seule et **seulement après** : commandes,
+  empreintes, chemins, URL (repliés sous « Détails techniques » au portail) ; conséquence d'une option : 200
+  caractères au plus. Plus de 900 caractères avant `---` : la question passe, avec un avertissement.
+- **Commandes à lancer par une personne** (règle d'Olivier, 10/12/2026) : toujours la **machine** et les **commandes
+  elles-mêmes, visibles** — `--nature action` (ou `accord`) avec `--commande` / `--commande-fichier`, dont la première
+  ligne est « Sur <machine>, dans un vrai terminal (ssh -t <machine>) : » ; l'option dit « sur <machine> : les N
+  commandes ci-dessous ». Jamais seulement sous `---` (replié) ni sans machine.
 - **Session sur l'i3** : `question poser --projet bookyourcoach --type metier|technique --titre "…" --option "libellé|conséquence"
   --option "…" [--recommande a] [--bloque "…"] [--suite-de Qn] < contexte.txt`.
 - **ThinkPad ou Z620** : `passation question poser --json < question.json` (mêmes champs, en JSON ; relais vers l'i3).
