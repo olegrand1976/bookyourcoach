@@ -1579,7 +1579,7 @@ class AdminController extends BaseController
     public function uploadLogo(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'logo' => 'required|image|mimes:jpeg,png,jpg,gif,svg|max:2048'
+            'logo' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048' // pas de SVG (script servi depuis notre domaine)
         ]);
 
         if ($validator->fails()) {

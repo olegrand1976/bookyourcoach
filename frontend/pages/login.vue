@@ -191,6 +191,10 @@
               </div>
 
               <!-- Messages d'erreur -->
+              <div v-if="info" class="bg-blue-50 border-l-4 border-blue-400 rounded-lg p-4" data-testid="login-info">
+                <p class="text-sm text-blue-800">{{ info }}</p>
+              </div>
+
               <div v-if="error" class="bg-red-50 border-l-4 border-red-400 rounded-lg p-4 animate-shake">
                 <div class="flex items-start">
                   <svg class="h-5 w-5 text-red-400 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
@@ -410,6 +414,16 @@ const form = reactive({
 
 const loading = ref(false)
 const error = ref('')
+const info = ref('')
+
+// Lien d'activation 2FA reçu par e-mail (compte administrateur).
+if (typeof route.query.activation_2fa === 'string' && route.query.activation_2fa) {
+  authStore.startTwoFactorSetupFromLink(route.query.activation_2fa)
+  if (import.meta.client) {
+    const { activation_2fa: _retire, ...reste } = route.query
+    navigateTo({ path: route.path, query: reste }, { replace: true })
+  }
+}
 const validationErrors = ref([])
 const showPassword = ref(false)
 
@@ -444,6 +458,7 @@ const validateForm = () => {
 const handleLogin = async () => {
   loading.value = true
   error.value = ''
+  info.value = ''
   validationErrors.value = []
 
   // Validation côté client
@@ -460,6 +475,12 @@ const handleLogin = async () => {
       password: form.password,
       remember: form.remember
     })
+
+    if (result?.twoFactorLinkSent) {
+      form.password = ''
+      info.value = result.message || 'Un lien pour activer la double authentification vient d\'être envoyé à votre adresse.'
+      return
+    }
 
     // Club / admin : l'étape 2FA prend le relais dans la carte (TwoFactorStep).
     if (result?.twoFactor) {

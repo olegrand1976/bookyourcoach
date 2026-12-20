@@ -6,6 +6,20 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.3.2',
+    date: '2026-12-20',
+    changements: [
+      {
+        profil: 'admin',
+        texte: 'Double authentification : pour un compte administrateur qui ne l’a pas encore activée, le lien d’activation est envoyé par e-mail à l’adresse du compte ; le mot de passe seul ne suffit plus pour la configurer.',
+      },
+      {
+        profil: 'tous',
+        texte: 'Sécurité renforcée à l’inscription et à la connexion : un compte désactivé ne peut plus se connecter.',
+      },
+    ],
+  },
+  {
     version: '2.3.1',
     date: '2026-12-12',
     changements: [

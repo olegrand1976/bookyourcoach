@@ -15,6 +15,8 @@ use App\Services\TwoFactorService;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\Rule;
 use App\Models\User;
+use App\Mail\AdminTwoFactorActivationMail;
+use Illuminate\Support\Facades\Mail;
 use App\Models\Club;
 use App\Models\LoginAttempt;
 use App\Models\Student;
@@ -26,6 +28,9 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    /** Rôles qu'un visiteur peut choisir à l'inscription publique. */
+    public const PUBLIC_SIGNUP_ROLES = [User::ROLE_TEACHER, User::ROLE_STUDENT, User::ROLE_CLUB];
+
     public function register(Request $request)
     {
         $request->validate([
@@ -41,7 +46,9 @@ class AuthController extends Controller
                 Rule::unique('users', 'email'),
             ],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
-            'role' => ['required', 'string', 'in:admin,teacher,student,club'],
+            // Rôles ouverts à l'inscription publique (formulaire register.vue). Un compte
+            // administrateur ne se crée jamais par cette route.
+            'role' => ['required', 'string', 'in:' . implode(',', self::PUBLIC_SIGNUP_ROLES)],
             'phone' => ['nullable', 'string', 'max:20'],
             'birth_date' => ['nullable', 'date'],
             'street' => ['nullable', 'string', 'max:255'],
@@ -256,6 +263,21 @@ class AuthController extends Controller
         // Auth::attempt() a déjà trouvé le bon utilisateur grâce au mot de passe
         $user = Auth::user();
 
+        // Un compte désactivé ne reçoit ni jeton ni étape 2FA.
+        if (! $user->is_active) {
+            Auth::guard('web')->logout();
+            Log::warning('Connexion refusée : compte désactivé', [
+                'user_id' => $user->id,
+                'ip' => $clientIp,
+                'user_agent' => $request->userAgent(),
+            ]);
+            $recorder->recordFailure($request, $request->input('email'), LoginAttempt::REASON_INVALID_CREDENTIALS);
+
+            return response()->json([
+                'message' => 'Invalid login details'
+            ], 401);
+        }
+
         if ($user->role === User::ROLE_TEACHER) {
             $user->load('teacher');
         }
@@ -267,6 +289,12 @@ class AuthController extends Controller
         if ($pendingStep !== null) {
             if ($request->hasSession()) {
                 Auth::guard('web')->logout();
+            }
+
+            // Administrateur sans 2FA : le mot de passe seul ne permet pas de poser son
+            // propre second facteur. Le lien d'activation part vers l'adresse du compte.
+            if ($pendingStep['two_factor_setup_required'] && $user->isAdmin()) {
+                return $this->sendAdminTwoFactorActivationLink($user, $pendingStep['challenge_token'], $clientIp, $request);
             }
 
             return response()->json([
@@ -294,6 +322,43 @@ class AuthController extends Controller
             'user' => $user->append('available_roles'),
             'access_token' => $token,
             'token_type' => 'Bearer',
+        ]);
+    }
+
+    /**
+     * Envoie à l'adresse de l'administrateur le lien qui ouvre l'enrôlement 2FA ; la
+     * réponse HTTP ne contient jamais le jeton.
+     */
+    private function sendAdminTwoFactorActivationLink(User $user, string $challengeToken, ?string $clientIp, Request $request)
+    {
+        $link = rtrim((string) config('app.frontend_url'), '/') . '/login?activation_2fa=' . urlencode($challengeToken);
+
+        try {
+            Mail::to($user->email)->send(new AdminTwoFactorActivationMail(
+                $user->first_name ?: $user->name,
+                $link,
+                $clientIp,
+                (string) $request->userAgent(),
+            ));
+        } catch (\Throwable $e) {
+            Log::error('Lien d\'activation 2FA admin non envoyé', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Impossible d\'envoyer le lien d\'activation de la double authentification. Réessayez plus tard ou contactez le support.',
+            ], 503);
+        }
+
+        Log::info('Lien d\'activation 2FA admin envoyé', ['user_id' => $user->id, 'ip' => $clientIp]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Un lien pour activer la double authentification vient d\'être envoyé à l\'adresse de votre compte.',
+            'data' => [
+                'two_factor_required' => false,
+                'two_factor_setup_required' => true,
+                'setup_link_sent' => true,
+            ],
         ]);
     }
 

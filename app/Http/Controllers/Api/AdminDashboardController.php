@@ -254,7 +254,8 @@ class AdminDashboardController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $paginator->items(),
+                // NISS et IBAN : jamais dans une liste (seulement sur les écrans qui en ont besoin).
+                'data' => collect($paginator->items())->each->makeHidden(User::LIST_HIDDEN_SENSITIVE)->values(),
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
@@ -399,7 +400,8 @@ class AdminDashboardController extends Controller
         }
 
         $request->validate([
-            'logo' => 'required|file|mimes:svg,png,jpg,jpeg|max:2048', // 2MB max
+            // Pas de SVG : un SVG peut porter du script servi depuis notre domaine.
+            'logo' => 'required|file|mimes:png,jpg,jpeg|max:2048', // 2MB max
         ]);
 
         try {

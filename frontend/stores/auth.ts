@@ -79,6 +79,10 @@ export const useAuthStore = defineStore('auth', {
 
         // Club / admin : le mot de passe ne suffit pas, une étape 2FA suit.
         const step = response.data?.data
+        // Administrateur sans 2FA : le lien d'activation part par e-mail.
+        if (step?.setup_link_sent) {
+          return { twoFactorLinkSent: true, message: response.data?.message }
+        }
         if (step?.challenge_token) {
           this.twoFactor = {
             challengeToken: step.challenge_token,
@@ -102,6 +106,18 @@ export const useAuthStore = defineStore('auth', {
     /**
      * Enregistre la session (jeton + utilisateur) une fois l'authentification complète.
      */
+    /**
+     * Ouvre l'enrôlement 2FA depuis le lien reçu par e-mail (compte administrateur).
+     */
+    startTwoFactorSetupFromLink(challengeToken: string) {
+      this.twoFactor = {
+        challengeToken,
+        mode: 'setup',
+        remember: false,
+        pendingLogin: null
+      }
+    },
+
     completeLogin(payload: { access_token: string, user: any }, remember?: boolean) {
       this.token = payload.access_token
       this.user = payload.user
