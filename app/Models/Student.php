@@ -52,6 +52,15 @@ class Student extends Model
         'linked_at',
     ];
 
+    /**
+     * Le code d'invitation permet de rattacher la fiche à un compte : il ne sort que
+     * par GET /club/students/{id}/invite-code, jamais avec la fiche sérialisée.
+     */
+    protected $hidden = [
+        'invite_code',
+        'invite_code_expires_at',
+    ];
+
     protected $casts = [
         'date_of_birth' => 'date',
         'emergency_contacts' => 'array',

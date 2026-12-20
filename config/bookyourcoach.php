@@ -88,7 +88,7 @@ return [
     | et à la purge planifiée — une seule source, pour qu'elles ne divergent pas.
     */
     'auth' => [
-        'token_idle_days' => (int) env('AUTH_TOKEN_IDLE_DAYS', 30),
+        'token_idle_days' => (int) env('AUTH_TOKEN_IDLE_DAYS', 14),
         'password_min_length' => (int) env('AUTH_PASSWORD_MIN_LENGTH', 12),
         // Vérification auprès de HaveIBeenPwned (k-anonymat). Désactivée hors production
         // pour ne pas rendre la suite de tests dépendante du réseau.
@@ -203,5 +203,19 @@ return [
         'send_from' => env('PLANNING_COMPACTION_SEND_FROM', '18:00'),
         'eve_reminders_at' => env('PLANNING_COMPACTION_EVE_REMINDERS_AT', '21:30'),
     ],
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Outils internes (documentation API, routes de diagnostic)
+    |--------------------------------------------------------------------------
+    |
+    | Fermés en production (réponse 404) : ils décrivent l'API ou la base et ne
+    | servent qu'au développement. INTERNAL_TOOLS_ENABLED=true les rouvre au besoin.
+    */
+    'internal_tools_enabled' => filter_var(
+        env('INTERNAL_TOOLS_ENABLED', env('APP_ENV', 'production') !== 'production'),
+        FILTER_VALIDATE_BOOLEAN
+    ),
 
 ];

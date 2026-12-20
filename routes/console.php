@@ -138,6 +138,14 @@ Schedule::command('auth:prune-idle-tokens')
         \Log::error('Échec de la purge des jetons dormants');
     });
 
+// Purge des jetons arrivés en fin de vie absolue (config sanctum.expiration)
+Schedule::command('sanctum:prune-expired', ['--hours' => 24])
+    ->dailyAt('03:35')
+    ->timezone('Europe/Brussels')
+    ->onFailure(function () {
+        \Log::error('Échec de la purge des jetons expirés');
+    });
+
 // Purge de l'historique des connexions (données personnelles, durée assumée)
 Schedule::command('auth:prune-login-history')
     ->dailyAt('03:45')

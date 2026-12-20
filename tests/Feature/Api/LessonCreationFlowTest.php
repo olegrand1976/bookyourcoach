@@ -64,7 +64,7 @@ class LessonCreationFlowTest extends TestCase
             'joined_at' => now(),
         ]);
         
-        $this->student = Student::factory()->create();
+        $this->student = Student::factory()->create(['club_id' => $this->club->id]);
         $this->courseType = CourseType::factory()->create([
             'name' => 'Équitation',
             'duration_minutes' => 60,
@@ -222,7 +222,7 @@ class LessonCreationFlowTest extends TestCase
             Lesson::factory()->create([
                 'club_id' => $this->club->id,
                 'teacher_id' => $teacher->id,
-                'student_id' => Student::factory()->create()->id,
+                'student_id' => Student::factory()->create(['club_id' => $this->club->id])->id,
                 'course_type_id' => $this->courseType->id,
                 'start_time' => $startTime,
                 'end_time' => $startTime->copy()->addMinutes(60),
@@ -236,7 +236,7 @@ class LessonCreationFlowTest extends TestCase
         
         $lessonData = [
             'teacher_id' => $newTeacher->id,
-            'student_id' => Student::factory()->create()->id,
+            'student_id' => Student::factory()->create(['club_id' => $this->club->id])->id,
             'course_type_id' => $this->courseType->id,
             'start_time' => $date . ' 10:00:00',
             'duration' => 60,
@@ -279,7 +279,7 @@ class LessonCreationFlowTest extends TestCase
         ]);
 
         // Act : Essayer de créer un 2e cours pour le même enseignant à la même heure
-        $newStudent = Student::factory()->create();
+        $newStudent = Student::factory()->create(['club_id' => $this->club->id]);
         $lessonData = [
             'teacher_id' => $this->teacher->id,
             'student_id' => $newStudent->id,
@@ -333,7 +333,7 @@ class LessonCreationFlowTest extends TestCase
             Lesson::factory()->create([
                 'club_id' => $this->club->id,
                 'teacher_id' => $teacher->id,
-                'student_id' => Student::factory()->create()->id,
+                'student_id' => Student::factory()->create(['club_id' => $this->club->id])->id,
                 'course_type_id' => $this->courseType->id,
                 'start_time' => $startTime,
                 'end_time' => $startTime->copy()->addMinutes(60),
@@ -386,7 +386,7 @@ class LessonCreationFlowTest extends TestCase
         ]);
 
         // Act : Créer un cours à 11:00 pour le même enseignant (heure différente)
-        $newStudent = Student::factory()->create();
+        $newStudent = Student::factory()->create(['club_id' => $this->club->id]);
         $lessonData = [
             'teacher_id' => $this->teacher->id,
             'student_id' => $newStudent->id,

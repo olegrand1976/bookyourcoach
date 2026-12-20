@@ -93,6 +93,7 @@ class LessonControllerCommissionFieldsTest extends TestCase
 
         $this->student = Student::create([
             'user_id' => $studentUser->id,
+            'club_id' => $this->club->id,
         ]);
 
         $discipline = \App\Models\Discipline::factory()->create();

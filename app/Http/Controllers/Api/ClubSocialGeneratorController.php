@@ -52,6 +52,9 @@ class ClubSocialGeneratorController extends Controller
         $user = $request->user();
         $club = $user->getFirstClub();
         $clubId = $club?->id;
+        if ($clubId === null) {
+            return response()->json(['success' => false, 'message' => 'Club non trouvé'], 404);
+        }
 
         $posts = $this->socialGenerator->generateMonthlyPlanning($clubId);
         $data = array_map(fn (SocialPost $p) => $this->postToArray($p), $posts);

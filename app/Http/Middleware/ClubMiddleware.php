@@ -22,10 +22,8 @@ class ClubMiddleware
             'method' => $request->method(),
             'has_user' => (bool) $user,
             'user_id' => optional($user)->id,
-            'user_email' => optional($user)->email,
             'user_role' => optional($user)->role,
             'has_bearer' => (bool) $request->bearerToken(),
-            'bearer_preview' => $request->bearerToken() ? substr($request->bearerToken(), 0, 10).'...' : null,
         ]);
 
         // Si l'utilisateur n'est pas authentifié, retourner 401
@@ -47,7 +45,6 @@ class ClubMiddleware
         if ($user->role === 'club' || $user->role === 'admin') {
             \Log::info('ClubMiddleware - Accès autorisé', [
                 'user_id' => $user->id,
-                'user_email' => $user->email,
                 'path' => $request->path(),
             ]);
 
@@ -57,7 +54,6 @@ class ClubMiddleware
         // Si l'utilisateur est authentifié mais n'a pas le rôle club, retourner 403
         \Log::warning('ClubMiddleware - Accès refusé (403)', [
             'user_id' => $user->id,
-            'user_email' => $user->email,
             'role' => $user->role,
             'expected_role' => 'club',
             'has_bearer' => (bool) $request->bearerToken(),

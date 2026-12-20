@@ -142,8 +142,12 @@ return [
 
             /*
              * Route Group options
+             *
+             * Documentation fermée en production (404) : voir bookyourcoach.internal_tools_enabled.
              */
-            'group_options' => [],
+            'group_options' => [
+                'middleware' => [\App\Http\Middleware\EnsureInternalToolsEnabled::class],
+            ],
         ],
 
         'paths' => [

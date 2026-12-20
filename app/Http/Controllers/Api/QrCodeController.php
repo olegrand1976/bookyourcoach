@@ -36,17 +36,12 @@ class QrCodeController extends Controller
                 ], 403);
             }
 
+            // Lecture seule : sans code existant, qr_code vaut null (création par POST).
             $targetUser = User::findOrFail($userId);
-            $qrCode = $this->qrCodeService->generateForUser($targetUser);
-            
+
             return response()->json([
                 'success' => true,
-                'data' => [
-                    'qr_code' => $qrCode,
-                    'qr_image' => base64_encode($this->qrCodeService->generateImage($qrCode)),
-                    'qr_svg' => $this->qrCodeService->generateSvg($qrCode),
-                    'generated_at' => $targetUser->qr_code_generated_at
-                ]
+                'data' => $this->userQrData($targetUser, $targetUser->qr_code),
             ]);
         } catch (\Exception $e) {
             \Log::error('Erreur lors de la génération du QR code utilisateur: ' . $e->getMessage());
@@ -55,6 +50,47 @@ class QrCodeController extends Controller
                 'message' => 'Erreur lors de la génération du QR code'
             ], 500);
         }
+    }
+
+    /**
+     * Créer le QR code de l'utilisateur s'il n'en a pas encore (POST : écriture).
+     */
+    public function generateUserQrCode($userId): JsonResponse
+    {
+        try {
+            $user = Auth::user();
+
+            if ($user->id != $userId && $user->role !== 'admin') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Accès non autorisé'
+                ], 403);
+            }
+
+            $targetUser = User::findOrFail($userId);
+            $qrCode = $this->qrCodeService->generateForUser($targetUser);
+
+            return response()->json([
+                'success' => true,
+                'data' => $this->userQrData($targetUser->fresh(), $qrCode),
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Erreur lors de la génération du QR code utilisateur: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Erreur lors de la génération du QR code'
+            ], 500);
+        }
+    }
+
+    private function userQrData(User $user, ?string $qrCode): array
+    {
+        return [
+            'qr_code' => $qrCode,
+            'qr_image' => $qrCode ? base64_encode($this->qrCodeService->generateImage($qrCode)) : null,
+            'qr_svg' => $qrCode ? $this->qrCodeService->generateSvg($qrCode) : null,
+            'generated_at' => $user->qr_code_generated_at,
+        ];
     }
 
     /**
@@ -87,9 +123,11 @@ class QrCodeController extends Controller
                 ], 403);
             }
 
+            // Lecture seule : sans code existant, qr_code vaut null (création par
+            // POST /qr-code/club/{id}/regenerate).
             $club = Club::findOrFail($clubId);
-            $qrData = $this->qrCodeService->createClubQrData($club);
-            
+            $qrData = $this->qrCodeService->describeClubQr($club);
+
             return response()->json([
                 'success' => true,
                 'data' => $qrData

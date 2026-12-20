@@ -11,6 +11,11 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        // Comptes de démonstration à mot de passe connu : jamais en production.
+        if (app()->environment('production')) {
+            throw new \RuntimeException('DatabaseSeeder refusé en production (comptes de démonstration).');
+        }
+
         $this->command->info('🌱 Démarrage du seeding de la base de données...');
 
         // 1. Paramètres de l'application (branding)

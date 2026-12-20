@@ -46,7 +46,9 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Durée de vie absolue d'un jeton (minutes), en plus de l'expiration glissante
+    // (bookyourcoach.auth.token_idle_days) : un jeton volé ne vit pas indéfiniment.
+    'expiration' => (int) env('SANCTUM_EXPIRATION', 60 * 24 * 30),
 
     /*
     |--------------------------------------------------------------------------

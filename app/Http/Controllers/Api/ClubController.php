@@ -1210,7 +1210,9 @@ class ClubController extends Controller
                 'first_name' => $request->first_name,
                 'last_name' => $request->last_name,
                 'email' => $request->email,
-                'password' => Hash::make('ActiviBe2024!'), // Mot de passe par défaut
+                // Mot de passe aléatoire jamais communiqué : l'enseignant choisit le sien
+                // par le lien de l'e-mail de bienvenue.
+                'password' => Hash::make(\Illuminate\Support\Str::random(64)),
                 'role' => 'teacher',
                 'phone' => $request->phone,
                 'niss' => $request->niss,
@@ -1353,9 +1355,11 @@ class ClubController extends Controller
                 ], 404);
             }
 
+            // Rattachement actif seulement : un club que l'enseignant a quitté n'a plus la main.
             $clubTeacher = DB::table('club_teachers')
                 ->where('club_id', $clubUser->club_id)
                 ->where('teacher_id', $teacherId)
+                ->where('is_active', true)
                 ->first();
 
             if (!$clubTeacher) {
@@ -1432,8 +1436,7 @@ class ClubController extends Controller
                 return response()->json([
                     'success' => true,
                     'message' => 'Token de réinitialisation généré avec succès, mais l\'email n\'a pas pu être envoyé. Veuillez vérifier la configuration MailHog.',
-                    'warning' => 'L\'email n\'a pas pu être envoyé automatiquement. Le token est valide et peut être utilisé manuellement.',
-                    'reset_token' => $resetToken, // Fournir le token pour utilisation manuelle si nécessaire
+                    'warning' => 'L\'email n\'a pas pu être envoyé automatiquement. Réessayez plus tard.',
                 ]);
             }
 
@@ -1477,9 +1480,11 @@ class ClubController extends Controller
                 ], 404);
             }
 
+            // Rattachement actif seulement : un club que l'enseignant a quitté n'a plus la main.
             $clubTeacher = DB::table('club_teachers')
                 ->where('club_id', $clubUser->club_id)
                 ->where('teacher_id', $teacherId)
+                ->where('is_active', true)
                 ->first();
 
             if (!$clubTeacher) {
@@ -1524,6 +1529,28 @@ class ClubController extends Controller
                     'message' => 'Erreur de validation',
                     'errors' => $validator->errors()
                 ], 422);
+            }
+
+            // Identité de connexion et données de paie d'un compte partagé : un club ne
+            // modifie l'e-mail, le NISS ou l'IBAN que d'un enseignant qui n'exerce que
+            // chez lui ; sinon c'est l'enseignant qui les change depuis son profil.
+            $accountUser = User::find($teacher->user_id);
+            $changesAccountData = $accountUser && (
+                ($request->has('email') && strcasecmp((string) $request->input('email'), (string) $accountUser->email) !== 0)
+                || ($request->has('niss') && (string) ($request->input('niss') ?: '') !== (string) ($accountUser->niss ?? ''))
+                || ($request->has('bank_account_number') && (string) ($request->input('bank_account_number') ?: '') !== (string) ($accountUser->bank_account_number ?? ''))
+            );
+            if ($changesAccountData) {
+                $otherClubs = DB::table('club_teachers')
+                    ->where('teacher_id', $teacherId)
+                    ->where('club_id', '!=', $clubUser->club_id)
+                    ->exists();
+                if ($otherClubs || ! $accountUser->isTeacher() || $accountUser->hasDualProfile() || $accountUser->isAdmin()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cet enseignant a un compte utilisé ailleurs : il modifie lui-même son e-mail, son NISS et son IBAN depuis son profil.',
+                    ], 403);
+                }
             }
 
             DB::beginTransaction();

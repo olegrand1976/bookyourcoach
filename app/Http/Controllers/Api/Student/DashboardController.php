@@ -391,7 +391,11 @@ class DashboardController extends Controller
 
         $isLateCancel = $this->isLateCancellation($lesson, $cancellationDeadlineHours);
 
-        $rules = ['reason' => 'nullable|string|max:500'];
+        $rules = [
+            'reason' => 'nullable|string|max:500',
+            // Certificat médical : PDF ou photo uniquement, comme au renvoi.
+            'cancellation_certificate' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+        ];
         if ($isLateCancel) {
             $rules['cancellation_reason'] = 'required|in:medical,other';
         }
@@ -430,6 +434,8 @@ class DashboardController extends Controller
             'cancellation_reason.required' => 'La raison de l\'annulation est obligatoire.',
             'cancellation_reason.in' => 'La raison de l\'annulation doit être « médicale » ou « autre ».',
             'reason.max' => 'Les précisions ne peuvent pas dépasser 500 caractères.',
+            'cancellation_certificate.mimes' => 'Le certificat médical doit être un PDF ou une photo (JPG, PNG).',
+            'cancellation_certificate.max' => 'Le certificat médical ne peut pas dépasser 10 Mo.',
         ]);
         if ($isLateCancel && ($request->input('cancellation_reason') === 'medical') && ! $request->hasFile('cancellation_certificate')) {
             return response()->json([
@@ -445,7 +451,8 @@ class DashboardController extends Controller
 
         if ($isLateCancel && $cancellationReason === 'medical' && $request->hasFile('cancellation_certificate')) {
             $file = $request->file('cancellation_certificate');
-            $ext = $file->getClientOriginalExtension() ?: 'pdf';
+            // Extension déduite du contenu, jamais celle annoncée par le navigateur.
+            $ext = $file->extension() ?: 'pdf';
             $certificatePath = $file->storeAs(
                 'cancellation_certificates',
                 'lesson_'.$lesson->id.'_'.Str::random(8).'.'.$ext,
@@ -921,7 +928,7 @@ class DashboardController extends Controller
         ]);
 
         $file = $request->file('cancellation_certificate');
-        $ext = $file->getClientOriginalExtension() ?: 'pdf';
+        $ext = $file->extension() ?: 'pdf';
         $certificatePath = $file->storeAs(
             'cancellation_certificates',
             'lesson_'.$lesson->id.'_resubmit_'.Str::random(8).'.'.$ext,

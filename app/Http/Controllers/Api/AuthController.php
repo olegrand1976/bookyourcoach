@@ -319,7 +319,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Login successful',
-            'user' => $user->append('available_roles'),
+            'user' => $user->append('available_roles')->makeVisible(User::LIST_HIDDEN_SENSITIVE),
             'access_token' => $token,
             'token_type' => 'Bearer',
         ]);
@@ -568,7 +568,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Profil mis à jour avec succès',
-                'user' => $user->fresh()
+                'user' => $user->fresh()?->makeVisible(User::LIST_HIDDEN_SENSITIVE)
             ]);
         } catch (\Exception $e) {
             return response()->json([

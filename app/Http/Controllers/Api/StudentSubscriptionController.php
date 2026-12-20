@@ -407,6 +407,15 @@ class StudentSubscriptionController extends Controller
      */
     public function subscribe(Request $request): JsonResponse
     {
+        // Un abonnement ne se crée côté élève qu'après paiement vérifié chez Stripe
+        // (create-checkout-session puis checkout-status ou webhook). Cette route créait
+        // un abonnement actif sans paiement : fermée, le club reste seul à pouvoir
+        // attribuer ou renouveler un abonnement hors paiement en ligne.
+        return response()->json([
+            'success' => false,
+            'message' => 'Le renouvellement se fait par le paiement en ligne ou auprès de votre club.',
+        ], 403);
+
         try {
             $user = Auth::user();
             
@@ -528,6 +537,15 @@ class StudentSubscriptionController extends Controller
      */
     public function renew(Request $request, $instanceId): JsonResponse
     {
+        // Un abonnement ne se crée côté élève qu'après paiement vérifié chez Stripe
+        // (create-checkout-session puis checkout-status ou webhook). Cette route créait
+        // un abonnement actif sans paiement : fermée, le club reste seul à pouvoir
+        // attribuer ou renouveler un abonnement hors paiement en ligne.
+        return response()->json([
+            'success' => false,
+            'message' => 'Le renouvellement se fait par le paiement en ligne ou auprès de votre club.',
+        ], 403);
+
         try {
             $user = Auth::user();
             

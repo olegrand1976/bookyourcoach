@@ -52,7 +52,8 @@ Route::prefix('auth')->group(function () {
             }
 
             return response()->json([
-                'user' => $user->append('available_roles'),
+                // Ses propres NISS et IBAN : masqués par défaut sur User.
+                'user' => $user->append('available_roles')->makeVisible(User::LIST_HIDDEN_SENSITIVE),
             ]);
         });
         Route::put('/profile', [AuthController::class, 'updateProfile']);
@@ -274,7 +275,7 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
         }
         return app(\App\Http\Controllers\Api\QrCodeController::class)->getClubQrCode($club->id);
     });
-    Route::get('/diagnose-columns', [ClubController::class, 'diagnoseColumns']); // Diagnostic
+    Route::get('/diagnose-columns', [ClubController::class, 'diagnoseColumns'])->middleware('internal.tools'); // Diagnostic (hors production)
     Route::get('/profile', [ClubController::class, 'getProfile']);
     Route::put('/profile', [ClubController::class, 'updateProfile']);
     Route::get('/custom-specialties', [ClubController::class, 'getCustomSpecialties']);
@@ -467,9 +468,9 @@ Route::middleware(['auth:sanctum', '2fa', 'club'])->prefix('club')->group(functi
     // Générateur de posts réseaux sociaux (Activibe CM)
     Route::prefix('social-generator')->group(function () {
         Route::get('/planning', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'planning']);
-        Route::post('/planning/generate', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'generate']);
+        Route::post('/planning/generate', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'generate'])->middleware('throttle:club-ai-generation');
         Route::put('/posts/{id}', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'update']);
-        Route::post('/posts/{id}/regenerate-image', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'regenerateImage']);
+        Route::post('/posts/{id}/regenerate-image', [App\Http\Controllers\Api\ClubSocialGeneratorController::class, 'regenerateImage'])->middleware('throttle:club-ai-generation');
     });
 });
 
@@ -480,7 +481,9 @@ Route::middleware(['auth:sanctum', '2fa'])->group(function () {
 
 // Routes QR Code - accessibles aux utilisateurs authentifiés
 Route::middleware(['auth:sanctum', '2fa'])->prefix('qr-code')->group(function () {
-    Route::get('/user/{userId}', [App\Http\Controllers\Api\QrCodeController::class, 'getUserQrCode']);
+    // Lecture seule ; la création du code passe par POST.
+    Route::get('/user/{userId}', [App\Http\Controllers\Api\QrCodeController::class, 'getUserQrCode'])->whereNumber('userId');
+    Route::post('/user/{userId}', [App\Http\Controllers\Api\QrCodeController::class, 'generateUserQrCode'])->whereNumber('userId');
     Route::get('/club/{clubId}', [App\Http\Controllers\Api\QrCodeController::class, 'getClubQrCode']);
     Route::post('/club/{clubId}/regenerate', [App\Http\Controllers\Api\QrCodeController::class, 'regenerateClubQrCode']);
     Route::post('/scan', [App\Http\Controllers\Api\QrCodeController::class, 'scanQrCode']);
@@ -501,8 +504,8 @@ Route::middleware(['auth:sanctum', '2fa'])->group(function () {
     Route::post('/lessons/{id}/cancel-with-future', [App\Http\Controllers\Api\LessonController::class, 'cancelWithFuture']);
 });
 
-// Routes de debug (accessibles à tous les utilisateurs authentifiés)
-Route::middleware(['auth:sanctum', '2fa'])->prefix('debug')->group(function () {
+// Routes de debug : outils de développement, fermées en production (404)
+Route::middleware(['internal.tools', 'auth:sanctum', '2fa'])->prefix('debug')->group(function () {
     Route::get('/course-types-filtering', [App\Http\Controllers\Api\DebugController::class, 'checkCourseTypesFiltering']);
     Route::get('/slot/{id}', [App\Http\Controllers\Api\DebugController::class, 'checkSlot']);
 });

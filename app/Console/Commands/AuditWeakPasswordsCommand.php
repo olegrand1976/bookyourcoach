@@ -7,6 +7,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 /**
  * Recherche les comptes dont le mot de passe fait partie des valeurs qui ont été
@@ -19,6 +20,7 @@ class AuditWeakPasswordsCommand extends Command
 {
     protected $signature = 'auth:audit-weak-passwords
                             {--revoke : Révoquer les jetons des comptes concernés}
+                            {--scramble : Remplacer le mot de passe par une valeur aléatoire (le titulaire passe par le lien de réinitialisation)}
                             {--send-reset-link : Envoyer un lien de réinitialisation aux comptes concernés}
                             {--chunk=200 : Taille des lots (bcrypt est volontairement lent)}';
 
@@ -32,15 +34,19 @@ class AuditWeakPasswordsCommand extends Command
         'coach123',
         'eleve123',
         'Password123',
+        // Mot de passe initial des enseignants créés par un club (ClubController::createTeacher,
+        // jusqu'à la 2.3.x) : resté actif tant que l'enseignant n'a pas suivi son lien.
+        'ActiviBe2024!',
     ];
 
     public function handle(): int
     {
         $revoke = (bool) $this->option('revoke');
+        $scramble = (bool) $this->option('scramble');
         $sendResetLink = (bool) $this->option('send-reset-link');
         $chunk = max(1, (int) $this->option('chunk'));
 
-        if (! $revoke && ! $sendResetLink) {
+        if (! $revoke && ! $sendResetLink && ! $scramble) {
             $this->warn('Lecture seule : aucun compte ne sera modifié ni notifié.');
         }
 
@@ -76,6 +82,11 @@ class AuditWeakPasswordsCommand extends Command
             $user = $entry['user'];
             $actions = [];
 
+            if ($scramble) {
+                $user->forceFill(['password' => Hash::make(Str::random(64))])->save();
+                $actions[] = 'mot de passe remplacé';
+            }
+
             if ($revoke) {
                 $actions[] = $user->tokens()->delete().' jeton(s) révoqué(s)';
             }
@@ -97,6 +108,7 @@ class AuditWeakPasswordsCommand extends Command
             'count' => count($affected),
             'user_ids' => array_map(fn ($e) => $e['user']->id, $affected),
             'revoked' => $revoke,
+            'scrambled' => $scramble,
             'reset_link_sent' => $sendResetLink,
         ]);
 
