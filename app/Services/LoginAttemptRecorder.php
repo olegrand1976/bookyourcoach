@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\LoginAttempt;
 use App\Models\User;
+use App\Services\Security\NewAccessAlert;
+use App\Services\Security\SecurityEventLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -17,11 +19,17 @@ class LoginAttemptRecorder
 {
     public function __construct(
         private readonly RequestOriginResolver $origin,
+        private readonly SecurityEventLogger $journal,
+        private readonly NewAccessAlert $alerteAcces,
     ) {}
 
     public function recordSuccess(Request $request, User $user): ?LoginAttempt
     {
-        return $this->record($request, $user->email, true, null, $user);
+        $this->journal->log($request, SecurityEventLogger::AUTH_OK, $user->email, $user->role);
+        $tentative = $this->record($request, $user->email, true, null, $user);
+        $this->alerteAcces->verifier($request, $user, $tentative?->id);
+
+        return $tentative;
     }
 
     public function recordFailure(Request $request, ?string $email, string $reason = LoginAttempt::REASON_INVALID_CREDENTIALS, ?User $user = null): ?LoginAttempt
@@ -30,6 +38,13 @@ class LoginAttemptRecorder
         // à quelqu'un de voir qu'on a essayé d'entrer chez lui. Compte déjà connu
         // (échec 2FA) : le prendre tel quel, un même email pouvant porter plusieurs rôles.
         $user ??= $email ? User::where('email', $email)->first() : null;
+        $this->journal->log(
+            $request,
+            $reason === LoginAttempt::REASON_INVALID_TWO_FACTOR ? SecurityEventLogger::DEUXFA_ECHEC : SecurityEventLogger::AUTH_ECHEC,
+            $email,
+            $user?->role,
+            ['raison' => $reason],
+        );
 
         return $this->record($request, $email, false, $reason, $user);
     }
