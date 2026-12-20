@@ -4,6 +4,17 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.3.2] — 2026-12-20
+
+### Sécurité
+- **Inscription publique** : rôles limités à `teacher`, `student`, `club` (`AuthController::PUBLIC_SIGNUP_ROLES`) ;
+  un compte administrateur ne se crée plus par `/api/auth/register`.
+- **Connexion** : un compte `is_active = false` est refusé (401, ni jeton ni étape 2FA).
+- **2FA des administrateurs** : sans second facteur configuré, le jeton d'enrôlement n'est plus renvoyé dans la réponse
+  de connexion ; il part par e-mail (`AdminTwoFactorActivationMail`, lien `/login?activation_2fa=…`).
+- **Liste admin des utilisateurs** : `niss` et `bank_account_number` retirés (`User::LIST_HIDDEN_SENSITIVE`).
+- **Logo** : SVG refusé à l'envoi (admin et téléversement).
+
 ## [2.3.1] — 2026-12-12
 
 ### Modifié

@@ -57,6 +57,9 @@ class User extends Authenticatable
      *
      * @var array<int, string>
      */
+    /** Champs sensibles retirés des listes (admin) : NISS et IBAN. */
+    public const LIST_HIDDEN_SENSITIVE = ['niss', 'bank_account_number'];
+
     protected $hidden = [
         'password',
         'remember_token',
