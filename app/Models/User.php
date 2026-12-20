@@ -65,6 +65,11 @@ class User extends Authenticatable
         'remember_token',
         'two_factor_secret',
         'two_factor_recovery_codes',
+        // Données sensibles : jamais sérialisées par défaut (relations teacher.user,
+        // student.user…). Les écrans qui en ont besoin les rendent visibles
+        // explicitement : profil du titulaire, admin, fiche enseignant du club.
+        'niss',
+        'bank_account_number',
     ];
 
     /**
@@ -404,6 +409,13 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
+        // Compte désactivé : ses jetons d'accès sont révoqués immédiatement.
+        static::updated(function (User $user) {
+            if ($user->wasChanged('is_active') && $user->is_active === false) {
+                $user->tokens()->delete();
+            }
+        });
+
         // Suppression du compte de référence d'un groupe fusionné : le plus ancien des
         // autres comptes le remplace, sinon la clé (nullOnDelete) défusionnerait tout le groupe.
         static::deleting(function (User $user) {

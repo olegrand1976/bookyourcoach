@@ -146,11 +146,26 @@ class AuthSecurityTest extends TestCase
 
         DB::table('personal_access_tokens')
             ->where('tokenable_id', $user->id)
-            ->update(['last_used_at' => now()->subDays(2), 'created_at' => now()->subYear()]);
+            ->update(['last_used_at' => now()->subDays(2), 'created_at' => now()->subDays(20)]);
 
-        // Créé il y a un an mais utilisé avant-hier : l'expiration est glissante.
+        // Créé il y a vingt jours mais utilisé avant-hier : l'expiration est glissante.
         $this->withHeader('Authorization', 'Bearer '.$jeton)
             ->getJson('/api/auth/user')->assertStatus(200);
+    }
+
+    #[Test]
+    public function un_jeton_trop_ancien_expire_meme_s_il_sert_encore(): void
+    {
+        $user = $this->makeUser();
+        $jeton = $user->createToken('telephone')->plainTextToken;
+
+        DB::table('personal_access_tokens')
+            ->where('tokenable_id', $user->id)
+            ->update(['last_used_at' => now()->subHour(), 'created_at' => now()->subYear()]);
+
+        // Durée de vie absolue (sanctum.expiration) : un jeton volé ne vit pas indéfiniment.
+        $this->withHeader('Authorization', 'Bearer '.$jeton)
+            ->getJson('/api/auth/user')->assertStatus(401);
     }
 
     #[Test]

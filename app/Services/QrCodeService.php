@@ -119,7 +119,18 @@ class QrCodeService
      */
     public function createClubQrData(Club $club): array
     {
-        $qrCode = $this->generateForClub($club);
+        $this->generateForClub($club);
+
+        return $this->describeClubQr($club);
+    }
+
+    /**
+     * Données du QR code d'un club, sans rien créer : qr_code vaut null tant
+     * qu'aucun code n'a été généré (par POST).
+     */
+    public function describeClubQr(Club $club): array
+    {
+        $qrCode = $club->qr_code;
         
         return [
             'club_id' => $club->id,
@@ -129,8 +140,8 @@ class QrCodeService
             'address' => $club->address,
             'city' => $club->city,
             'qr_code' => $qrCode,
-            'qr_image' => base64_encode($this->generateImage($qrCode)),
-            'qr_svg' => $this->generateSvg($qrCode),
+            'qr_image' => $qrCode ? base64_encode($this->generateImage($qrCode)) : null,
+            'qr_svg' => $qrCode ? $this->generateSvg($qrCode) : null,
             'generated_at' => $club->qr_code_generated_at
         ];
     }

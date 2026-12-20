@@ -483,32 +483,62 @@ class LessonController extends Controller
                 $validated = array_merge($validated, $request->validate([
                     'student_id' => 'nullable|exists:students,id'
                 ]));
-            } elseif ($user->role === 'student') {
-                // Pour les étudiants, on assigne automatiquement leur student_id
-                $student = $user->student;
-                if (!$student) {
+
+                // 🔒 Cloisonnement : l'élève doit être inscrit dans le club.
+                if ($club && ! empty($validated['student_id'])
+                    && ! \App\Support\ClubMembership::studentBelongsToClub((int) $validated['student_id'], $club->id)) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Profil étudiant non trouvé'
-                    ], 400);
+                        'message' => 'L\'élève sélectionné n\'est pas inscrit dans votre club'
+                    ], 422);
                 }
-                $validated['student_id'] = $student->id;
-            } else {
-                // Pour les admins et enseignants, student_id peut être fourni
+            } elseif ($user->role === 'teacher') {
                 $validated = array_merge($validated, $request->validate([
                     'student_id' => 'nullable|exists:students,id'
                 ]));
-                
-                // 🔧 CORRECTION : Pour les enseignants, déduire le club_id depuis le premier club du teacher
-                if ($user->role === 'teacher') {
-                    $teacher = Teacher::find($validated['teacher_id']);
-                    if ($teacher) {
-                        $firstClub = $teacher->clubs()->first();
-                        if ($firstClub) {
-                            $validated['club_id'] = $firstClub->id;
-                        }
-                    }
+
+                // 🔒 Un enseignant ne crée que ses propres cours, pour un élève d'un de ses clubs.
+                $ownTeacher = $user->teacher;
+                if (! $ownTeacher || (int) $validated['teacher_id'] !== (int) $ownTeacher->id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Vous ne pouvez créer un cours que pour vous-même'
+                    ], 403);
                 }
+
+                $teacherClubIds = DB::table('club_teachers')
+                    ->where('teacher_id', $ownTeacher->id)
+                    ->where('is_active', true)
+                    ->orderBy('id')
+                    ->pluck('club_id');
+
+                if (! empty($validated['student_id'])) {
+                    $sharedClubId = \App\Support\ClubMembership::firstSharedClub((int) $validated['student_id'], $teacherClubIds);
+                    if (! $sharedClubId) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'L\'élève sélectionné n\'est pas inscrit dans un de vos clubs'
+                        ], 422);
+                    }
+                    $validated['club_id'] = $sharedClubId;
+                } elseif ($teacherClubIds->isNotEmpty()) {
+                    $validated['club_id'] = $teacherClubIds->first();
+                }
+
+                // Montants et rattachement de paie : fixés par le club, jamais par l'enseignant.
+                unset($validated['price'], $validated['montant'], $validated['date_paiement'], $validated['est_legacy']);
+            } elseif ($user->isAdmin()) {
+                // Pour les admins, student_id peut être fourni
+                $validated = array_merge($validated, $request->validate([
+                    'student_id' => 'nullable|exists:students,id'
+                ]));
+            } else {
+                // Les élèves réservent depuis leur espace (/student/bookings), avec les
+                // contrôles d'inscription au club et d'annulation.
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Accès non autorisé'
+                ], 403);
             }
 
             // ✅ Définir le statut selon le rôle
@@ -605,7 +635,9 @@ class LessonController extends Controller
 
             // 🔒 Règle : déduction abonnement ou récurrence → exiger un abonnement actif (sinon bloquer la création)
             $deductFromSubscription = filter_var($request->input('deduct_from_subscription', true), FILTER_VALIDATE_BOOLEAN);
-            $forceSubscriptionOverride = filter_var($request->input('force_subscription_override', false), FILTER_VALIDATE_BOOLEAN);
+            // Forcer la déduction malgré un abonnement plein : décision du club uniquement.
+            $forceSubscriptionOverride = in_array($user->role, ['club', 'admin'], true)
+                && filter_var($request->input('force_subscription_override', false), FILTER_VALIDATE_BOOLEAN);
             // recurring_interval : 0 = une seule séance (déduction possible sans créneau récurrent ni validation 26 sem.)
             // Si le champ est absent du JSON → rétrocompat : hebdo (1) quand déduction + élève (ancien comportement).
             if ($request->has('recurring_interval')) {
@@ -771,8 +803,8 @@ class LessonController extends Controller
 
             // Charger les relations nécessaires pour la réponse
             $lesson->load([
-                'teacher.user',
-                'student.user',
+                'teacher.user:id,name,first_name,last_name,email,phone',
+                'student.user:id,name,first_name,last_name,email,phone',
                 'student.subscriptionInstances' => function ($query) {
                     $query->where('status', 'active')
                           ->where('expires_at', '>=', now())
@@ -915,8 +947,8 @@ class LessonController extends Controller
         try {
             $user = Auth::user();
             $query = Lesson::with([
-                'teacher.user',
-                'student.user',
+                'teacher.user:id,name,first_name,last_name,email,phone',
+                'student.user:id,name,first_name,last_name,email,phone',
                 'student.subscriptionInstances' => function ($query) {
                     $query->where('status', 'active')
                           ->where('expires_at', '>=', now())
@@ -1721,6 +1753,15 @@ class LessonController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'La suppression d\'un cours depuis le planning enseignant n\'est pas autorisée. Contactez le responsable du club.',
+                ], 403);
+            }
+
+            // Élève : l'annulation passe par /student/bookings/{id}/cancel (délai,
+            // certificat médical, journal). La suppression directe lui est fermée.
+            if ($user->role !== 'club' && ! $user->isAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Annulez ce cours depuis votre espace élève.',
                 ], 403);
             }
 

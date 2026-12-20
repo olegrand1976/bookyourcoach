@@ -83,9 +83,12 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('family-link', function (Request $request) {
             $userId = optional($request->user())->id ?: 'guest';
+            // Adresse réelle du visiteur : $request->ip() est le relais de Cloud Run,
+            // commun à tous, ce qui ferait de ce plafond un plafond global.
+            $ip = app(ClientIpResolver::class)->resolve($request) ?? $request->ip();
             return [
                 Limit::perMinutes(10, 5)->by('family-link:user:' . $userId),
-                Limit::perMinutes(10, 15)->by('family-link:ip:' . $request->ip()),
+                Limit::perMinutes(10, 15)->by('family-link:ip:' . $ip),
             ];
         });
 
@@ -159,6 +162,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('club-mailbox', function (Request $request) {
             return Limit::perMinutes(15, 10)->by('club-mailbox:' . optional($request->user())->id);
         });
+        // Générateur de publications (appels IA facturés) : plafond par compte.
+        RateLimiter::for('club-ai-generation', function (Request $request) {
+            return [
+                Limit::perMinute(3)->by('club-ai-generation:minute:' . optional($request->user())->id),
+                Limit::perDay(30)->by('club-ai-generation:day:' . optional($request->user())->id),
+            ];
+        });
         RateLimiter::for('club-mailbox-sync', function (Request $request) {
             return Limit::perMinute(4)->by('club-mailbox-sync:' . optional($request->user())->id);
         });
@@ -213,6 +223,11 @@ class AppServiceProvider extends ServiceProvider
     {
         Sanctum::authenticateAccessTokensUsing(function ($accessToken, bool $isValid) {
             if (! $isValid) {
+                return false;
+            }
+
+            // Compte désactivé : ses jetons ne valent plus rien.
+            if (($accessToken->tokenable?->is_active ?? true) === false) {
                 return false;
             }
 

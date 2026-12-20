@@ -365,6 +365,14 @@ class SubscriptionController extends Controller
                 ->where('is_active', true)
                 ->findOrFail($validated['subscription_template_id']);
 
+            // 🔒 Cloisonnement : chaque bénéficiaire doit être inscrit dans le club.
+            if ($this->studentIdsOutsideClub($validated['student_ids'], $club->id) !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Un des élèves sélectionnés n\'est pas inscrit dans votre club',
+                ], 422);
+            }
+
             DB::beginTransaction();
 
             // Créer l'abonnement (le numéro sera généré automatiquement)
@@ -910,6 +918,14 @@ class SubscriptionController extends Controller
             $template = SubscriptionTemplate::where('club_id', $club->id)
                 ->where('is_active', true)
                 ->findOrFail($validated['subscription_template_id']);
+
+            // 🔒 Cloisonnement : chaque bénéficiaire doit être inscrit dans le club.
+            if ($this->studentIdsOutsideClub($validated['student_ids'], $club->id) !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Un des élèves sélectionnés n\'est pas inscrit dans votre club',
+                ], 422);
+            }
 
             // ✅ Plusieurs abonnements actifs sont maintenant autorisés pour un même élève
             // Les abonnements seront traités par ordre chronologique (les plus anciens en premier)
@@ -2255,5 +2271,17 @@ class SubscriptionController extends Controller
         return $icons[$action] ?? '📝';
     }
 
-}
 
+    /**
+     * Élèves de la liste qui ne sont pas inscrits dans le club.
+     *
+     * @param  array<int, int|string>  $studentIds
+     * @return array<int, int>
+     */
+    private function studentIdsOutsideClub(array $studentIds, int $clubId): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $studentIds)));
+
+        return array_values(array_diff($ids, \App\Support\ClubMembership::studentIdsInClub($ids, $clubId)));
+    }
+}

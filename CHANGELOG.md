@@ -14,6 +14,29 @@ simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtr
   de connexion ; il part par e-mail (`AdminTwoFactorActivationMail`, lien `/login?activation_2fa=…`).
 - **Liste admin des utilisateurs** : `niss` et `bank_account_number` retirés (`User::LIST_HIDDEN_SENSITIVE`).
 - **Logo** : SVG refusé à l'envoi (admin et téléversement).
+- **Dépendances** : mise à jour de sécurité de `laravel/framework` (12.77), `laravel/sanctum`, Symfony 7.4, Guzzle,
+  `league/commonmark`, `dompdf`, `phpseclib` et dépendances (`composer audit` : plus d'avis critique ni élevé hors dev) ;
+  `config.platform.php` fixé à 8.3 (image de production).
+- **Contrôle d'accès des cours** : `POST /lessons` réservé aux clubs, enseignants et admins ; un enseignant ne crée que
+  ses propres cours, pour un élève d'un de ses clubs, sans champs de paie ; un club ne vise que ses élèves
+  (`App\Support\ClubMembership`). Suppression directe d'un cours fermée aux élèves (annulation par leur espace).
+- **Abonnements** : `POST /student/subscriptions` et `/renew` fermés (création seulement après paiement vérifié) ;
+  bénéficiaires d'un abonnement limités aux élèves du club (`store`, `assign`).
+- **Enseignants gérés par un club** : plus de mot de passe initial commun (aléatoire, lien de bienvenue) ;
+  `auth:audit-weak-passwords --scramble` pour les comptes concernés ; e-mail, NISS et IBAN d'un compte utilisé ailleurs
+  non modifiables par un club ; rattachement actif exigé.
+- **Données sensibles** : `niss`, `bank_account_number` masqués par défaut sur `User`, `invite_code` sur `Student`
+  (visibles seulement pour le titulaire, l'admin et la fiche enseignant du club) ; colonnes limitées dans les réponses
+  des cours et des certificats en attente ; liste des certificats limitée aux cours du club.
+- **Comptes désactivés** : jetons révoqués à la désactivation, accès refusé aussi aux sessions ouvertes
+  (`EnsureAccountIsActive`).
+- **Jetons** : durée de vie absolue de 30 jours (`SANCTUM_EXPIRATION`), inactivité ramenée à 14 jours, purge planifiée.
+- **Outils internes** : `/docs` et routes de diagnostic fermés en production (`INTERNAL_TOOLS_ENABLED`).
+- **Lectures sans écriture** : consultation admin d'un utilisateur et QR codes (création par POST).
+- **Erreurs** : plus de détail technique dans les réponses d'erreur hors debug (`HideServerErrorDetails`).
+- **Fichiers** : certificat médical validé dès le premier envoi ; extension déduite du contenu.
+- **Divers** : plafond sur la génération IA des publications, IP réelle pour le plafond du lien famille, plus de
+  début de jeton ni de NISS/IBAN dans les journaux, `DatabaseSeeder` refusé en production.
 
 ## [2.3.1] — 2026-12-12
 

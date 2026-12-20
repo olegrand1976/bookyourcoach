@@ -17,6 +17,18 @@ export const NOUVEAUTES: VersionNouveautes[] = [
         profil: 'tous',
         texte: 'Sécurité renforcée à l’inscription et à la connexion : un compte désactivé ne peut plus se connecter.',
       },
+      {
+        profil: 'tous',
+        texte: 'Sécurité : par précaution, vous devrez vous reconnecter au plus tard tous les 30 jours.',
+      },
+      {
+        profil: 'enseignant',
+        texte: 'Les cours que vous ajoutez sont toujours les vôtres et concernent les élèves de vos clubs ; les montants restent fixés par le club.',
+      },
+      {
+        profil: 'eleve',
+        texte: 'Un abonnement se renouvelle par le paiement en ligne ou auprès de votre club. Pour annuler un cours, utilisez le bouton d’annulation de votre espace.',
+      },
     ],
   },
   {

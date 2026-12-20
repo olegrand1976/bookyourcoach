@@ -20,12 +20,15 @@ return Application::configure(basePath: dirname(__DIR__))
             'force.json' => \App\Http\Middleware\ForceJsonResponse::class,
             'active.student' => \App\Http\Middleware\SetActiveStudentContext::class,
             '2fa' => \App\Http\Middleware\EnsureTwoFactorEnabled::class,
+            'internal.tools' => \App\Http\Middleware\EnsureInternalToolsEnabled::class,
         ]);
         
         // Appliquer le middleware CORS et ForceJsonResponse à toutes les routes API
         $middleware->group('api', [
             \Illuminate\Http\Middleware\HandleCors::class,
             \App\Http\Middleware\ForceJsonResponse::class,
+            \App\Http\Middleware\HideServerErrorDetails::class,
+            \App\Http\Middleware\EnsureAccountIsActive::class,
             \App\Http\Middleware\ApplyActiveRole::class,
         ]);
 
@@ -34,6 +37,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToPriorityList(
             \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
             \App\Http\Middleware\ApplyActiveRole::class,
+        );
+        // Compte désactivé : contrôlé dès que l'utilisateur est connu, avant tout le reste.
+        $middleware->appendToPriorityList(
+            \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+            \App\Http\Middleware\EnsureAccountIsActive::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

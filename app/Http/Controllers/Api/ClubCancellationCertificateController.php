@@ -260,14 +260,24 @@ class ClubCancellationCertificateController extends Controller
         $lessons = Lesson::where('status', 'cancelled')
             ->where('cancellation_certificate_status', 'pending')
             ->where(function ($q) use ($club) {
+                // Repli par l'enseignant réservé aux anciens cours sans club_id : un cours
+                // rattaché à un autre club ne remonte jamais, même avec un enseignant commun.
                 $q->where('club_id', $club->id)
-                    ->orWhereHas('teacher', function ($teacherQuery) use ($club) {
-                        $teacherQuery->whereHas('clubs', function ($clubQuery) use ($club) {
-                            $clubQuery->where('clubs.id', $club->id);
-                        });
+                    ->orWhere(function ($legacy) use ($club) {
+                        $legacy->whereNull('club_id')
+                            ->whereHas('teacher', function ($teacherQuery) use ($club) {
+                                $teacherQuery->whereHas('clubs', function ($clubQuery) use ($club) {
+                                    $clubQuery->where('clubs.id', $club->id);
+                                });
+                            });
                     });
             })
-            ->with(['student.user', 'cancellationCertificateSubmittedByStudent.user', 'courseType', 'teacher.user'])
+            ->with([
+                'student.user:id,name,first_name,last_name,email,phone',
+                'cancellationCertificateSubmittedByStudent.user:id,name,first_name,last_name,email,phone',
+                'courseType',
+                'teacher.user:id,name,first_name,last_name,email,phone',
+            ])
             ->orderBy('start_time', 'desc')
             ->get();
 

@@ -151,51 +151,11 @@ class AdminController extends BaseController
     {
         $user = User::with(['clubs', 'student'])->findOrFail($id);
 
-        // Si l'utilisateur a le rôle "club" mais n'a pas de club associé, en créer un automatiquement
-        $clubCreated = null;
-        if ($user->role === 'club' && $user->clubs()->count() === 0) {
-            try {
-                $club = Club::create([
-                    'name' => $user->name,
-                    'description' => 'Club créé automatiquement',
-                    'email' => $user->email,
-                    'phone' => $user->phone,
-                    'street' => $user->street,
-                    'street_number' => $user->street_number,
-                    'postal_code' => $user->postal_code,
-                    'city' => $user->city,
-                    'country' => $user->country ?? 'Belgium',
-                    'is_active' => true,
-                ]);
-
-                // Lier l'utilisateur au club en tant que propriétaire
-                $user->clubs()->attach($club->id, [
-                    'role' => 'owner',
-                    'is_admin' => true,
-                    'joined_at' => now(),
-                ]);
-
-                $clubCreated = $club;
-
-                // Recharger la relation clubs
-                $user->load('clubs');
-
-                // Log de la création du club
-                AuditLog::create([
-                    'user_id' => Auth::id(),
-                    'action' => 'club_auto_created_on_view',
-                    'model_type' => 'Club',
-                    'model_id' => $club->id,
-                    'data' => ['user_id' => $user->id, 'user_name' => $user->name],
-                ]);
-            } catch (\Exception $e) {
-                \Log::error('Erreur lors de la création automatique du club à la consultation: ' . $e->getMessage());
-            }
-        }
-
+        // Consultation en lecture seule : un club manquant se crée par
+        // POST /admin/users/{id}/create-club, jamais en ouvrant la fiche.
         return response()->json([
-            'user' => $user,
-            'club_auto_created' => $clubCreated ? true : false
+            'user' => $user->makeVisible(User::LIST_HIDDEN_SENSITIVE),
+            'club_auto_created' => false,
         ]);
     }
 
@@ -1591,7 +1551,8 @@ class AdminController extends BaseController
 
         try {
             $file = $request->file('logo');
-            $filename = 'logo_' . time() . '.' . $file->getClientOriginalExtension();
+            // Extension déduite du contenu, jamais celle annoncée par le navigateur.
+            $filename = 'logo_' . time() . '.' . ($file->extension() ?: 'png');
 
             // Stocker dans public/storage/logos
             $path = $file->storeAs('logos', $filename, 'public');

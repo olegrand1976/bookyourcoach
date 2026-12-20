@@ -140,7 +140,7 @@ class LessonControllerTest extends TestCase
         $club = \App\Models\Club::find($user->club_id);
 
         $teacher = $this->teacherAttachedToClub($club);
-        $student = Student::factory()->create();
+        $student = Student::factory()->create(['club_id' => $club->id]);
         $courseType = CourseType::factory()->create();
         $location = Location::factory()->create();
 

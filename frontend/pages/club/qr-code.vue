@@ -169,6 +169,13 @@ const loadQRCode = async () => {
     
     if (response.data.success) {
       qrCodeData.value = response.data.data
+      // Pas encore de code : la lecture ne crée rien, la création passe par POST.
+      if (!response.data.data?.qr_code) {
+        const created = await $api.post(`/qr-code/club/${club.value.id}/regenerate`)
+        if (created.data.success) {
+          qrCodeData.value = created.data.data
+        }
+      }
     }
   } catch (error) {
     console.error('❌ Erreur lors du chargement du QR code:', error)

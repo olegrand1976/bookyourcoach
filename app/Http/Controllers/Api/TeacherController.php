@@ -8,6 +8,7 @@ use App\Services\ClubClosureDayService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Models\Teacher;
+use App\Models\User;
 use App\Models\Lesson;
 use App\Models\Club;
 use Illuminate\Support\Facades\Log;
@@ -1026,6 +1027,9 @@ class TeacherController extends Controller
 
             // Charger les relations nécessaires
             $teacher->load(['user', 'clubs']);
+            // Le titulaire voit ses propres NISS et IBAN (masqués par défaut sur User).
+            $user->makeVisible(User::LIST_HIDDEN_SENSITIVE);
+            $teacher->user?->makeVisible(User::LIST_HIDDEN_SENSITIVE);
 
             return response()->json([
                 'success' => true,
@@ -1071,7 +1075,7 @@ class TeacherController extends Controller
             $requestData = $request->all();
             
             Log::info('🔵 [TeacherController::updateProfile] Données reçues AVANT normalisation:', [
-                'request_all' => $requestData,
+                'fields' => array_keys((array) $requestData),
                 'birth_date_raw' => $requestData['birth_date'] ?? 'non défini',
                 'birth_date_type' => gettype($requestData['birth_date'] ?? null),
                 'birth_date_is_empty' => isset($requestData['birth_date']) && $requestData['birth_date'] === '',
@@ -1108,7 +1112,7 @@ class TeacherController extends Controller
             // Validation des données (exclure hourly_rate et experience_years qui ne doivent pas être modifiables)
             Log::info('🔵 [TeacherController::updateProfile] Avant validation:', [
                 'birth_date_before_validate' => $request->input('birth_date'),
-                'request_inputs' => $request->all()
+                'fields' => array_keys($request->all())
             ]);
             
             $validated = $request->validate([
@@ -1135,7 +1139,7 @@ class TeacherController extends Controller
             ]);
             
             Log::info('✅ [TeacherController::updateProfile] Après validation:', [
-                'validated' => $validated,
+                'fields' => array_keys($validated),
                 'birth_date_in_validated' => $validated['birth_date'] ?? 'non défini',
                 'birth_date_type' => gettype($validated['birth_date'] ?? null),
                 'has_birth_date_key' => array_key_exists('birth_date', $validated)
@@ -1239,8 +1243,8 @@ class TeacherController extends Controller
                 'birth_date' => $birthDateForLog,
                 'birth_date_original' => $originalBirthDate,
                 'experience_start_date' => $experienceStartDateForLog,
-                'bank_account_number' => $user->bank_account_number,
-                'niss' => $user->niss,
+                'has_bank_account_number' => ! empty($user->bank_account_number),
+                'has_niss' => ! empty($user->niss),
                 'street' => $user->street,
                 'street_number' => $user->street_number,
                 'street_box' => $user->street_box,
@@ -1302,6 +1306,9 @@ class TeacherController extends Controller
 
             // Convertir les modèles en tableaux pour éviter les problèmes de sérialisation
             // et s'assurer que les dates sont correctement formatées
+            // Le titulaire voit ses propres NISS et IBAN (masqués par défaut sur User).
+            $user->makeVisible(User::LIST_HIDDEN_SENSITIVE);
+            $teacher->user?->makeVisible(User::LIST_HIDDEN_SENSITIVE);
             $userArray = $user->toArray();
             $teacherArray = $teacher->toArray();
             
