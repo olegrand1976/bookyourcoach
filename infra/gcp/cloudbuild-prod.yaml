@@ -110,6 +110,7 @@ steps:
           "GEMINI_IMAGE_MODEL: gemini-3.1-flash-image" \
           "GOOGLE_CLOUD_PROJECT: $PROJECT_ID" \
           "VERTEX_LOCATION: eu" \
+          "ANTIROBOT_MODE: observe" \
           "APP_VERSION: \"$$APP_VERSION\"" \
           "APP_COMMIT: \"$$APP_COMMIT\"" \
           > "$$ENV_FILE"
@@ -120,7 +121,7 @@ steps:
           --set-cloudsql-instances="${_CLOUDSQL_INSTANCE}" \
           --clear-vpc-connector --network=default --subnet=default --vpc-egress=private-ranges-only \
           --env-vars-file="$$ENV_FILE" \
-          --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest,REDIS_HOST=premedica-redis-host:latest,MAIL_PASSWORD=bookyourcoach-mail-password-prod:latest,GOOGLE_CALENDAR_CLIENT_SECRET=bookyourcoach-google-client-secret-prod:latest" \
+          --set-secrets="APP_KEY=bookyourcoach-app-key-prod:latest,DB_PASSWORD=${_DB_SECRET}-password:latest,REDIS_HOST=premedica-redis-host:latest,MAIL_PASSWORD=bookyourcoach-mail-password-prod:latest,GOOGLE_CALENDAR_CLIENT_SECRET=bookyourcoach-google-client-secret-prod:latest,ANTIROBOT_HMAC_KEY=bookyourcoach-antirobot-hmac-prod:latest" \
           --quiet
         gcloud run services add-iam-policy-binding ${_API_SERVICE} \
           --project="$PROJECT_ID" --region="${_RUN_REGION}" \
