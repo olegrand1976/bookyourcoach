@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Log;
 use App\Services\ClientIpResolver;
 use App\Services\LoginAttemptRecorder;
 use App\Services\TwoFactorService;
+use App\Services\Security\AccountLockout;
+use App\Services\Security\SecurityEventLogger;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\Rule;
 use App\Models\User;
@@ -178,6 +181,7 @@ class AuthController extends Controller
             }
 
             DB::commit();
+            app(SecurityEventLogger::class)->log($request, SecurityEventLogger::INSCRIPTION, $user->email, $user->role);
 
             // Compte famille : rattachement éventuel d'un enfant via le code fourni.
             // Hors transaction principale pour ne pas annuler l'inscription en cas d'erreur de code.
@@ -241,6 +245,19 @@ class AuthController extends Controller
 
         $recorder = app(LoginAttemptRecorder::class);
         $clientIp = app(ClientIpResolver::class)->resolve($request);
+        $verrou = app(AccountLockout::class);
+        $email = strtolower(trim((string) $request->input('email')));
+
+        // Compte verrouillé après des échecs répétés, quelle que soit l'IP : même
+        // réponse et même coût qu'un mauvais mot de passe, sans essayer celui-ci.
+        if ($verrou->estVerrouille($email)) {
+            $verrou->egaliserTemps((string) $request->input('password'));
+            $recorder->recordFailure($request, $email, LoginAttempt::REASON_INVALID_CREDENTIALS);
+
+            return response()->json([
+                'message' => 'Invalid login details'
+            ], 401);
+        }
 
         if (!Auth::guard('web')->attempt($request->only('email', 'password'))) {
             // Sans cette trace, une attaque par force brute reste invisible :
@@ -252,6 +269,7 @@ class AuthController extends Controller
                 'user_agent' => $request->userAgent(),
             ]);
             $recorder->recordFailure($request, $request->input('email'), LoginAttempt::REASON_INVALID_CREDENTIALS);
+            $verrou->enregistrerEchec($request, $email);
 
             return response()->json([
                 'message' => 'Invalid login details'
@@ -262,6 +280,7 @@ class AuthController extends Controller
         // si plusieurs utilisateurs ont le même email avec des rôles différents
         // Auth::attempt() a déjà trouvé le bon utilisateur grâce au mot de passe
         $user = Auth::user();
+        $verrou->effacerEchecs($email);
 
         // Un compte désactivé ne reçoit ni jeton ni étape 2FA.
         if (! $user->is_active) {
@@ -395,15 +414,29 @@ class AuthController extends Controller
                 'email' => 'required|email',
             ]);
 
+            $email = strtolower(trim((string) $request->input('email')));
+            $generique = [
+                'message' => 'Si cette adresse email existe dans notre système, un lien de réinitialisation a été envoyé.',
+                'success' => true,
+            ];
+            app(SecurityEventLogger::class)->log($request, SecurityEventLogger::MDP_OUBLIE, $email);
+
+            // Plafond par adresse, toutes IP confondues : un robot qui tourne sur
+            // plusieurs IP n'inonde pas une boîte. Réponse identique (pas d'énumération).
+            $cleOubli = 'mdp-oublie:' . SecurityEventLogger::hashIdentifier($email);
+            if (RateLimiter::tooManyAttempts($cleOubli, max(1, (int) config('securite.mdp_oublie_par_heure', 5)))) {
+                return response()->json($generique);
+            }
+            RateLimiter::hit($cleOubli, 3600);
+
             $status = Password::sendResetLink(
-                $request->only('email')
+                ['email' => $email]
             );
 
-            if ($status === Password::RESET_LINK_SENT) {
-                return response()->json([
-                    'message' => 'Un lien de réinitialisation a été envoyé à votre adresse email.',
-                    'success' => true
-                ]);
+            // Lien envoyé, adresse inconnue ou envoi trop rapproché : même réponse,
+            // pour ne pas révéler quelles adresses ont un compte.
+            if (in_array($status, [Password::RESET_LINK_SENT, Password::INVALID_USER, Password::RESET_THROTTLED], true)) {
+                return response()->json($generique);
             }
 
             // Gérer les différents cas d'erreur
@@ -464,9 +497,17 @@ class AuthController extends Controller
                 // Réinitialisation hors session : on révoque tout, y compris les
                 // jetons d'un éventuel tiers ayant eu accès au compte.
                 $revoked = $user->tokens()->delete();
+                // Appareils de confiance aussi : sinon un tiers qui en a obtenu un
+                // sauterait encore la double authentification après le changement.
+                $user->trustedDevices()->delete();
                 Log::info('Mot de passe réinitialisé, jetons révoqués', [
                     'user_id' => $user->id,
                     'revoked_tokens' => $revoked,
+                ]);
+                // Le titulaire a prouvé qu'il tient l'adresse : le verrou tombe.
+                app(AccountLockout::class)->lever($user->email);
+                app(SecurityEventLogger::class)->log(request(), SecurityEventLogger::MDP_REINITIALISE, $user->email, $user->role, [
+                    'jetons_revoques' => $revoked,
                 ]);
 
                 event(new PasswordReset($user));
