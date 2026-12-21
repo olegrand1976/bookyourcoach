@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { antirobotHeaders } from '~/utils/antirobot'
 
 // Note: useNuxtApp, useCookie, navigateTo, process sont auto-importés par Nuxt
 // Les erreurs TypeScript sont normales pour les auto-imports Nuxt
@@ -504,6 +505,7 @@ export const useAuthStore = defineStore('auth', {
         const response = await $fetch(`${config.public.apiBase}/auth/forgot-password`, {
           method: 'POST',
           headers: {
+            ...(await antirobotHeaders(config.public.apiBase)),
             'Content-Type': 'application/json',
             'Accept': 'application/json'
           },

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { useAuthStore } from '~/stores/auth'
+import { ANTIROBOT_HEADER, antirobotSolution, isAntirobotPath } from '~/utils/antirobot'
 
 export default defineNuxtPlugin(() => {
   const config = useRuntimeConfig()
@@ -29,7 +30,7 @@ export default defineNuxtPlugin(() => {
   })
 
   // Intercepteur : token + Content-Type JSON sauf FormData / méthodes sans corps
-  api.interceptors.request.use((config) => {
+  api.interceptors.request.use(async (config) => {
     const isFormData = config.data && typeof FormData !== 'undefined' && (
       config.data instanceof FormData ||
       (typeof config.data.constructor !== 'undefined' && config.data.constructor.name === 'FormData')
@@ -63,6 +64,12 @@ export default defineNuxtPlugin(() => {
     // ce navigateur. Le serveur l'ignore pour un compte qui ne détient pas ce rôle.
     if ((authStore.user?.available_roles?.length ?? 0) > 1 && authStore.user?.role) {
       config.headers['X-Active-Role'] = authStore.user.role
+    }
+
+    // Connexion, inscription, mot de passe oublié : solution du défi anti-robot (invisible, jamais bloquante ici).
+    if (method === 'post' && isAntirobotPath(config.url || '') && !config.headers[ANTIROBOT_HEADER]) {
+      const solution = await antirobotSolution(apiBase)
+      if (solution) config.headers[ANTIROBOT_HEADER] = solution
     }
 
     if (token) {

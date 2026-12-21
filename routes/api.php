@@ -30,9 +30,16 @@ Route::get('/health', function () {
 Route::prefix('auth')->group(function () {
     // Points d'entrée non authentifiés : limités contre le brute-force et le bourrage
     // d'identifiants (limiteurs définis dans AppServiceProvider).
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-sensitive');
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth-sensitive');
+    Route::post('/register', [AuthController::class, 'register'])->middleware(['throttle:auth-sensitive', \App\Http\Middleware\Antirobot::class]);
+    Route::post('/login', [AuthController::class, 'login'])->middleware(['throttle:login', \App\Http\Middleware\Antirobot::class]);
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware(['throttle:auth-sensitive', \App\Http\Middleware\Antirobot::class]);
+    // Défi anti-robot (preuve de travail ALTCHA, auto-hébergé) : 204 quand le mode est off.
+    Route::get('/defi', function () {
+        if (\App\Http\Middleware\Antirobot::mode() === 'off') {
+            return response()->noContent()->header('Cache-Control', 'no-store');
+        }
+        return response()->json(\App\Http\Middleware\Antirobot::nouveauDefi())->header('Cache-Control', 'no-store');
+    })->middleware('throttle:auth-sensitive');
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth-sensitive');
 
     // Seconde étape de connexion des comptes club et admin : le challenge_token remis

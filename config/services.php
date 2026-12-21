@@ -83,4 +83,10 @@ return [
         ],
     ],
 
+    // Défi anti-robot (ALTCHA auto-hébergé, App\Http\Middleware\Antirobot) : clé HMAC ≥ 32 octets, sinon off.
+    'antirobot' => [
+        'key' => env('ANTIROBOT_HMAC_KEY', ''),
+        'mode' => env('ANTIROBOT_MODE', 'observe'),
+    ],
+
 ];

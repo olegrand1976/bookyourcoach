@@ -596,6 +596,7 @@ const handleRegister = async () => {
       baseURL: config.public.apiBase,
       body: registrationData,
       headers: {
+        ...(await antirobotHeaders(config.public.apiBase)),
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       }
