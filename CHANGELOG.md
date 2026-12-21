@@ -4,6 +4,16 @@ Versions SemVer, source unique : fichier [`VERSION`](VERSION). Version côté ut
 simples) : [`frontend/data/nouveautes.ts`](frontend/data/nouveautes.ts), fenêtre « Nouveautés ». Procédure : section
 « Versions » de [CLAUDE.md](CLAUDE.md).
 
+## [2.3.3] — 2026-12-21
+
+### Sécurité
+- **Verrou progressif par compte** (#74) : 5 échecs → 15 min, doublé à chaque récidive, plafond 24 h (Redis), même
+  réponse et même temps de réponse que pour un compte inconnu ; « mot de passe oublié » reste ouvert et lève le verrou.
+- **Mot de passe oublié** : réponse identique que l'adresse existe ou non, plafond par adresse ; appareils de confiance
+  2FA révoqués à la réinitialisation.
+- **Journal structuré `securite`** (une ligne JSON par événement, IP réelle, identifiant haché) lu par la sentinelle.
+- **Alertes** au titulaire + support (copie cachée) au verrouillage et à un accès admin/club depuis un nouvel appareil.
+
 ## [2.3.2] — 2026-12-20
 
 ### Sécurité

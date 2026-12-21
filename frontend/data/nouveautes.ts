@@ -6,6 +6,28 @@ import type { VersionNouveautes } from '~/utils/nouveautes'
 
 export const NOUVEAUTES: VersionNouveautes[] = [
   {
+    version: '2.3.3',
+    date: '2026-12-21',
+    changements: [
+      {
+        profil: 'tous',
+        texte: 'Sécurité : après plusieurs mots de passe erronés, la connexion au compte est suspendue quelques minutes (de plus en plus longtemps en cas de répétition) et vous êtes prévenu par e-mail. « Mot de passe oublié » reste toujours possible.',
+      },
+      {
+        profil: 'tous',
+        texte: 'Sécurité : réinitialiser votre mot de passe déconnecte tous vos appareils.',
+      },
+      {
+        profil: 'club',
+        texte: 'Une connexion à un compte club depuis un nouvel appareil vous est signalée par e-mail.',
+      },
+      {
+        profil: 'admin',
+        texte: 'Une connexion à un compte administrateur depuis un nouvel appareil est signalée par e-mail au titulaire et au support.',
+      },
+    ],
+  },
+  {
     version: '2.3.2',
     date: '2026-12-20',
     changements: [
