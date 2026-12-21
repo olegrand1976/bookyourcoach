@@ -273,6 +273,7 @@ const registerClub = async () => {
   try {
     const response = await $fetch(`${config.public.apiBase}/auth/register`, {
       method: 'POST',
+      headers: await antirobotHeaders(config.public.apiBase),
       body: form
     })
     
