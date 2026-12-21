@@ -130,14 +130,17 @@ describe('Écran « Paie » : rapports de prestations à contrôler', () => {
     expect(modal.text()).toContain('provisoire')
     expect(apiPost).not.toHaveBeenCalled()
 
-    await modal.find('input[type="date"]').setValue('2026-12-20')
+    // Date limite toujours future : le champ refuse une date passée (min = aujourd'hui).
+    const future = new Date(Date.now() + 7 * 24 * 3600 * 1000)
+    const deadline = `${future.getFullYear()}-${String(future.getMonth() + 1).padStart(2, '0')}-${String(future.getDate()).padStart(2, '0')}`
+    await modal.find('input[type="date"]').setValue(deadline)
     await modal.find('form').trigger('submit')
     await flushPromises()
 
     expect(apiPost).toHaveBeenCalledTimes(1)
     expect(apiPost).toHaveBeenCalledWith('/club/payroll/reports/2026/11/prestations/send', {
       teacher_ids: [7, 8],
-      deadline: '2026-12-20',
+      deadline,
     })
     expect(w.find('[data-testid="prestation-send-confirm"]').exists()).toBe(false)
     expect(apiGet.mock.calls.filter(([url]) => url === '/club/payroll/reports/2026/11/prestations')).toHaveLength(2)
