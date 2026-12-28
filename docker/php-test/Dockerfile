@@ -3,7 +3,7 @@
 # MySQL 8.0 et PostgreSQL 15, scripts/direct/ci.sh --db (docs/chantiers/MIGRATION_POSTGRESQL.md).
 # Usage : docker compose --profile test run --rm php-test …
 #         ou composer test:docker / test:docker:local
-FROM php:8.3-cli-bookworm
+FROM php:8.6-cli-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \

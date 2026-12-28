@@ -1,5 +1,5 @@
 # Cloud Run API — Laravel sans queue worker (worker sur shared-workers VM)
-FROM php:8.3-fpm-alpine AS base
+FROM php:8.6-fpm-alpine AS base
 
 RUN apk add --no-cache \
     nginx supervisor curl zip unzip git mysql-client \

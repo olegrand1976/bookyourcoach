@@ -109,7 +109,7 @@ services:
   # MySQL local pour développement
   # =============================================================================
   mysql-local:
-    image: mysql:8.0
+    image: mysql:8.4
     container_name: activibe-mysql-local
     restart: unless-stopped
     ports:
@@ -161,7 +161,7 @@ services:
   # Neo4j pour analyses graphiques
   # =============================================================================
   neo4j:
-    image: neo4j:5.15-community
+    image: neo4j:5.26-community
     container_name: activibe-neo4j
     restart: unless-stopped
     ports:

@@ -1,5 +1,5 @@
 # Dockerfile pour BookYourCoach - Backend Laravel uniquement
-FROM php:8.3-fpm-alpine AS base
+FROM php:8.6-fpm-alpine AS base
 
 # Installer les dépendances système (sqlite-dev pour pdo_sqlite/sqlite3 en tests)
 RUN apk add --no-cache \
